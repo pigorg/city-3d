@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Bozza stile voxel — centro città</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#0d1018;font-family:'VT323',monospace}
+  canvas{display:block}
+  .hud{position:fixed;color:#e9f1ff;text-shadow:2px 2px 0 #000;pointer-events:none;letter-spacing:1px}
+  #tl{left:14px;top:12px;font-size:22px}
+  .bar{height:9px;margin:3px 0;border:2px solid #000;box-shadow:inset 0 0 0 1px rgba(255,255,255,.15)}
+  #tr{right:14px;top:12px;text-align:right;font-size:22px}
+  #map{border:3px solid #c9a24a;background:#0b0e14;image-rendering:pixelated;display:block}
+  #bl{left:14px;bottom:14px;font-size:22px}
+  .box{background:rgba(10,12,18,.85);border:3px solid #c9a24a;padding:6px 12px;margin-top:6px}
+  #br{right:16px;bottom:14px;font-size:26px}
+  #ui{position:fixed;left:50%;transform:translateX(-50%);top:12px;display:flex;gap:8px;z-index:5}
+  #ui button{font-family:'VT323',monospace;font-size:20px;background:rgba(10,12,18,.85);color:#ffe9a8;border:3px solid #c9a24a;padding:2px 12px;cursor:pointer}
+  #tag{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;color:#cfd8e8;font-size:19px;background:rgba(10,12,18,.7);padding:3px 12px;border-radius:4px}
+  #load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#0d1018;color:#ffe9a8;font-size:32px;z-index:10}
+  #load small{font-size:22px;color:#9aa6bd;margin-top:8px}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="load">COSTRUZIONE DELLA CITTÀ…<small id="loadStep">preparazione</small></div>
+<div id="tl" class="hud">
+  <div class="bar" style="width:170px;background:#d8343a"></div>
+  <div class="bar" style="width:140px;background:#3fcf6a"></div>
+  <div class="bar" style="width:110px;background:#5aa8ff"></div>
+  LV 3 · RISPETTO ★★☆<br>MISSIONE: PORTA IL PACCO AL BAR
+</div>
+<div id="tr" class="hud"><canvas id="map" width="190" height="130"></canvas><span id="clock">21:40 NOTTE</span></div>
+<div id="bl" class="hud">TAXI RUBATO · CARBURANTE 72%<div class="box">1 PUGNI &nbsp;&nbsp; 2 MAZZA &nbsp;&nbsp; E ENTRA</div></div>
+<div id="br" class="hud">€ 1.250</div>
+<div id="ui"><button id="dn">GIORNO / NOTTE</button><button id="rot">ROTAZIONE: SÌ</button><button id="near">VISTA RAVVICINATA</button></div>
+<div id="tag">Bozza grafica · stile voxel definito · trascina per ruotare, rotella per lo zoom</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* ============================== MOTORE VOXEL ============================== */
+// modello = mappa di cubetti (colore + "luminoso"); il mesher disegna solo le facce visibili, con ombreggiatura negli angoli (AO)
+const K = (x, y, z) => ((x + 1024) * 2048 + (y + 1024)) * 2048 + (z + 1024);
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const hash = (x, y, z) => { let h = (x * 374761393 + y * 668265263 + z * 1442695041) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
+const tint = (c, k) => { const r = Math.min(255, ((c >> 16) & 255) * k) | 0, g = Math.min(255, ((c >> 8) & 255) * k) | 0, b = Math.min(255, (c & 255) * k) | 0; return (r << 16) | (g << 8) | b; };
+class Vox {
+  constructor() { this.m = new Map(); }
+  set(x, y, z, c, e = false) { this.m.set(K(x, y, z), (e ? 0x1000000 : 0) | c); }
+  del(x, y, z) { this.m.delete(K(x, y, z)); }
+  has(x, y, z) { return this.m.has(K(x, y, z)); }
+  box(x0, y0, z0, x1, y1, z1, c, e = false) { for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) this.set(x, y, z, typeof c === 'function' ? c(x, y, z) : c, e); }
+  clear(x0, y0, z0, x1, y1, z1) { for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) for (let z = z0; z < z1; z++) this.del(x, y, z); }
+}
+const FACES = [
+  { n: [1, 0, 0], c: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]] }, { n: [-1, 0, 0], c: [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]] },
+  { n: [0, 1, 0], c: [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]] }, { n: [0, -1, 0], c: [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]] },
+  { n: [0, 0, 1], c: [[1, 0, 1], [1, 1, 1], [0, 1, 1], [0, 0, 1]] }, { n: [0, 0, -1], c: [[0, 0, 0], [0, 1, 0], [1, 1, 0], [1, 0, 0]] },
+];
+for (const f of FACES) {                                        // ordine dei vertici: antiorario visto da fuori
+  const [a, b, c] = f.c, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const cr = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+  if (cr[0] * f.n[0] + cr[1] * f.n[1] + cr[2] * f.n[2] < 0) f.c.reverse();
+  f.ax = [0, 1, 2].filter(q => f.n[q] === 0);
+}
+const AO = [1, 0.78, 0.63, 0.5];
+function meshVox(vox, S, opts = {}) {
+  const P = [[], []], N = [[], []], C = [[], []], ins = opts.inside;
+  const occ = (x, y, z) => vox.m.has(K(x, y, z)) || (ins ? ins(x, y, z) : false);
+  let mnx = 1e9, mny = 1e9, mnz = 1e9, mxx = -1e9, mxz = -1e9;
+  const o = [0, 0, 0], p = [0, 0, 0];
+  for (const [k, val] of vox.m) {
+    const z = k % 2048 - 1024, y = Math.floor(k / 2048) % 2048 - 1024, x = Math.floor(k / 4194304) - 1024;
+    if (x < mnx) mnx = x; if (y < mny) mny = y; if (z < mnz) mnz = z; if (x > mxx) mxx = x; if (z > mxz) mxz = z;
+    const e = val >= 0x1000000 ? 1 : 0, col = val & 0xffffff, nz = opts.flat ? 1 : 0.92 + hash(x, y, z) * 0.12;
+    const r = ((col >> 16) & 255) / 255, g = ((col >> 8) & 255) / 255, b = (col & 255) / 255;
+    for (const f of FACES) {
+      const nx = f.n[0], ny = f.n[1], nzz = f.n[2];
+      if (opts.noBottom && ny < 0) continue;
+      if (occ(x + nx, y + ny, z + nzz)) continue;
+      o[0] = x + nx; o[1] = y + ny; o[2] = z + nzz;
+      const a0 = f.ax[0], a1 = f.ax[1], ks = [];
+      for (const c of f.c) {
+        let ao = 0;
+        if (!e) {
+          const s0 = c[a0] ? 1 : -1, s1 = c[a1] ? 1 : -1;
+          p[0] = o[0]; p[1] = o[1]; p[2] = o[2]; p[a0] += s0; const q1 = occ(p[0], p[1], p[2]);
+          p[0] = o[0]; p[1] = o[1]; p[2] = o[2]; p[a1] += s1; const q2 = occ(p[0], p[1], p[2]);
+          p[a0] += s0; const q3 = occ(p[0], p[1], p[2]);
+          ao = q1 && q2 ? 3 : (q1 ? 1 : 0) + (q2 ? 1 : 0) + (q3 ? 1 : 0);
+        }
+        ks.push(e ? 1.15 : AO[ao] * nz);
+      }
+      for (const i of [0, 1, 2, 0, 2, 3]) { const c = f.c[i], k2 = ks[i]; P[e].push((x + c[0]) * S, (y + c[1]) * S, (z + c[2]) * S); N[e].push(nx, ny, nzz); C[e].push(r * k2, g * k2, b * k2); }
+    }
+  }
+  const mk = i => { if (!P[i].length) return null; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P[i], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N[i], 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C[i], 3)); return g; };
+  return { solid: mk(0), glow: mk(1), min: [mnx, mny, mnz], max: [mxx, 0, mxz] };
+}
+const SOLID = new THREE.MeshLambertMaterial({ vertexColors: true });
+const GLOW = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+function place(vox, S, x, y, z, rotY = 0, parent = scene, opts = {}) {     // mette un modello in scena, centrato sulla sua base
+  const m = meshVox(vox, S, opts), g = new THREE.Group(), inner = new THREE.Group();
+  if (opts.center !== false) inner.position.set(-(m.min[0] + m.max[0] + 1) / 2 * S, -m.min[1] * S, -(m.min[2] + m.max[2] + 1) / 2 * S);
+  if (opts.offset) inner.position.set(...opts.offset);
+  if (m.solid) { const s = new THREE.Mesh(m.solid, SOLID); s.castShadow = !opts.noShadow; s.receiveShadow = true; inner.add(s); }
+  if (m.glow) inner.add(new THREE.Mesh(m.glow, GLOW));
+  g.add(inner); g.position.set(x, y, z); g.rotation.y = rotY; parent.add(g); return g;
+}
+
+/* ============================== CARATTERI 5×7 per le insegne ============================== */
+const GLYPH = {
+  A: '01110100011000111111100011000110001', B: '11110100011000111110100011000111110', C: '01111100001000010000100001000001111', D: '11110100011000110001100011000111110',
+  E: '11111100001000011110100001000011111', F: '11111100001000011110100001000010000', G: '01111100001000010111100011000101111', H: '10001100011000111111100011000110001',
+  I: '11111001000010000100001000010011111', L: '10000100001000010000100001000011111', N: '10001110011010110011100011000110001', O: '01110100011000110001100011000101110',
+  P: '11110100011000111110100001000010000', R: '11110100011000111110101001001010001', S: '01111100001000001110000010000111110', T: '11111001000010000100001000010000100',
+  U: '10001100011000110001100011000101110', X: '10001100010101000100010101000110001', Z: '11111000010001000100010001000011111', ' ': '00000000000000000000000000000000000',
+};
+function text(vox, str, x0, y0, z, col, e = true, vertical = false, sc = 1) {
+  [...str].forEach((ch, i) => { const g = GLYPH[ch] || GLYPH[' ']; for (let r = 0; r < 7; r++) for (let c = 0; c < 5; c++) if (g[r * 5 + c] === '1')
+    for (let a = 0; a < sc; a++) for (let b = 0; b < sc; b++) { if (vertical) vox.set(x0 + c * sc + a, y0 - (i * 8 + r) * sc - b, z, col, e); else vox.set(x0 + (i * 6 + c) * sc + a, y0 - r * sc - b, z, col, e); } });
+}
+
+/* ============================== SCENA ============================== */
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(36, innerWidth / innerHeight, 0.3, 400);
+camera.position.set(-40, 27, 42);
+const controls = new OrbitControls(camera, renderer.domElement); controls.target.set(0, 4, -2); controls.enableDamping = true; controls.maxPolarAngle = 1.4; controls.autoRotate = true; controls.autoRotateSpeed = 0.3;
+const hemi = new THREE.HemisphereLight('#9aaee0', '#202430', 0.75); scene.add(hemi);
+const moon = new THREE.DirectionalLight('#9fb4ff', 1.0); moon.position.set(-40, 70, 30); moon.castShadow = true;
+Object.assign(moon.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 200 }); moon.shadow.mapSize.set(4096, 4096); moon.shadow.bias = -0.0003; moon.shadow.normalBias = 0.02;
+scene.add(moon);
+const composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.7, 0.45, 0.9); composer.addPass(bloom); composer.addPass(new OutputPass());
+const lamps = [];
+function lampLight(x, y, z, col = '#ffc070', int = 22, dist = 15) { const l = new THREE.PointLight(col, int, dist, 2); l.position.set(x, y, z); scene.add(l); lamps.push(l); return l; }
+
+/* ---------- palette ---------- */
+const COL = { asph: 0x3a3b45, asph2: 0x34353e, line: 0xe8e4d8, walk: 0x8e8a84, walk2: 0x84807a, curb: 0xb9b4aa, plaza: 0xa39d94, grass: 0x4f8a3a, grass2: 0x5f9a42,
+  wood: 0x6b4a32, wood2: 0x8a5f3c, glass: 0x22324c, frame: 0xece5d6, warm: 0xffc46a, cold: 0xcfe8ff, dark: 0x2b2c31, steel: 0x8d929c, concrete: 0xb5b0a8, white: 0xeeeeea };
+const FLOWERS = [0xe8414f, 0xf28ab0, 0xffffff, 0xf4c542, 0xb58be0];
+
+/* ============================== EDIFICI (cubetti da 12,5 cm) ==============================
+   Facciata generica: mattoni uno per uno, cornici, finestre con telaio/tende/riflessi, persiane a listelli,
+   fioriere, balconi con ringhiera, cornicione con dentelli, tetto a falde con tegole, grondaia, comignolo. */
+function building(o) {
+  const v = new Vox(), W = Math.round(o.w * 8), D = Math.round(o.d * 8), FH = 24, H = o.floors * FH, trim = o.trim ?? COL.frame, R0 = H + 3;
+  const faces = [                                                                            // [lunghezza, mappa (a, d) → (x, z)]: d > 0 verso l'esterno
+    { L: W, map: (a, d) => [a, D - 1 + d], front: true }, { L: W, map: (a, d) => [W - 1 - a, -d] },
+    { L: D, map: (a, d) => [W - 1 + d, D - 1 - a] }, { L: D, map: (a, d) => [-d, a] }];
+  const P = (f, a, y, d, c, e = false) => { const [x, z] = f.map(a, d); v.set(x, y, z, c, e); };
+  const X = (f, a, y, d) => { const [x, z] = f.map(a, d); v.del(x, y, z); };
+  const wallCol = (a, y, fi) => {
+    if (y < 6) return tint(o.base ?? 0x6f6a64, 0.88 + hash(a >> 2, y >> 1, fi) * 0.18);
+    if (o.plaster) return tint(o.wall, 0.95 + hash(a, y, fi) * 0.07);
+    const row = y >> 1, br = (a + (row & 1) * 2) >> 2;
+    return (y & 1) === 0 && hash(br, row, fi) < 0.12 ? tint(o.wall, 0.78) : tint(o.wall, 0.84 + hash(br, row, fi + 9) * 0.22);
+  };
+  faces.forEach((f, fi) => { for (let a = 0; a < f.L; a++) for (let y = 0; y < H; y++) P(f, a, y, 0, wallCol(a, y, fi)); });
+  for (let y = 0; y < H; y += FH) faces.forEach(f => { if (y === 0) return; for (let a = -1; a <= f.L; a++) { P(f, a, y, 1, trim); P(f, a, y + 1, 1, tint(trim, 0.9)); } });
+  function windowAt(f, a0, y0, front) {
+    const lit = rnd() < (o.litRate ?? 0.55), cur = o.curtain ?? [0xd8c8a8, 0xc8463a, 0x8fb8d8][Math.floor(rnd() * 3)];
+    for (let a = a0; a < a0 + 8; a++) for (let y = y0; y < y0 + 12; y++) {
+      X(f, a, y, 0);
+      const edge = a === a0 || a === a0 + 7 || y === y0 || y === y0 + 11, mull = a === a0 + 3 || a === a0 + 4 ? (y > y0 && y < y0 + 11) && a === a0 + 3 : false, tr = y === y0 + 7;
+      if (edge || mull || tr) { P(f, a, y, 0, trim); continue; }
+      if (lit) { const curtain = (a === a0 + 1 || a === a0 + 6) && y > y0 + 1; P(f, a, y, -1, curtain ? cur : tint(COL.warm, 0.85 + (y - y0) * 0.02), !curtain); }
+      else P(f, a, y, -1, ((a + y) % 7 === 0 || (a + y) % 7 === 1) && y > y0 + 4 ? 0x4a6488 : COL.glass);
+    }
+    for (let a = a0 - 1; a < a0 + 9; a++) { P(f, a, y0 - 1, 0, trim); P(f, a, y0 - 1, 1, trim); P(f, a, y0 + 12, 0, tint(trim, 0.92)); P(f, a, y0 + 13, 1, trim); }
+    P(f, a0 + 3, y0 + 12, 1, trim); P(f, a0 + 4, y0 + 12, 1, trim);                                  // chiave di volta
+    if (o.shutter && front !== false) for (const sa of [a0 - 4, a0 + 8]) for (let a = sa; a < sa + 4; a++) for (let y = y0; y < y0 + 12; y++) P(f, a, y, 1, (y - y0) % 2 ? o.shutter : tint(o.shutter, 0.75));
+    if (o.flowers && rnd() < 0.55) {
+      for (let a = a0; a < a0 + 8; a++) { P(f, a, y0 - 3, 1, COL.wood); P(f, a, y0 - 3, 2, COL.wood); P(f, a, y0 - 2, 1, COL.wood); P(f, a, y0 - 2, 2, tint(COL.wood, 0.85)); }
+      for (let a = a0; a < a0 + 8; a++) for (let d = 1; d <= 2; d++) if (rnd() < 0.85) P(f, a, y0 - 1 + (rnd() < 0.4 ? 1 : 0), d + 1, rnd() < 0.45 ? FLOWERS[Math.floor(rnd() * 5)] : [0x3f8a35, 0x5aa040][Math.floor(rnd() * 2)]);
+    }
+  }
+  faces.forEach((f, fi) => {
+    const front = !!f.front;
+    for (let fl = 0; fl < o.floors; fl++) {
+      const y0 = fl * FH + 7;
+      for (let a0 = 6; a0 + 8 <= f.L - 5; a0 += 16) {
+        if (fl === 0 && front && (o.shop || (o.doorA !== undefined && Math.abs(a0 - o.doorA) < 12))) continue;
+        windowAt(f, a0, y0, front || fi === 1);
+      }
+      if (front && fl > 0 && o.balcony) {                                                      // balcone con ringhiera sottile
+        const b0 = Math.floor(f.L / 2) - 12, by = fl * FH + 2;
+        for (let a = b0; a < b0 + 24; a++) for (let d = 1; d <= 5; d++) P(f, a, by, d, tint(0x9a958c, d === 5 ? 0.85 : 1));
+        for (let a = b0; a < b0 + 24; a++) { P(f, a, by + 7, 5, COL.dark); if (a % 2 === 0) for (let y = by + 1; y < by + 7; y++) P(f, a, y, 5, 0x3a3d44); }
+        for (let d = 1; d < 5; d++) for (const a of [b0, b0 + 23]) { P(f, a, by + 7, d, COL.dark); for (let y = by + 1; y < by + 7; y += 2) P(f, a, y, d, 0x3a3d44); }
+      }
+    }
+  });
+  const fr = faces[0];
+  if (o.doorA !== undefined) {                                                                  // portone con pannelli, sopraluce e lanterna
+    const a0 = o.doorA;
+    for (let a = a0; a < a0 + 10; a++) for (let y = 1; y < 20; y++) X(fr, a, y, 0);
+    for (let a = a0; a < a0 + 10; a++) for (let y = 1; y < 20; y++) {
+      const panel = (y > 3 && y < 9 || y > 10 && y < 15) && (a > a0 && a < a0 + 4 || a > a0 + 5 && a < a0 + 9);
+      P(fr, a, y, -1, y > 16 ? (o.doorLit ? COL.warm : COL.glass) : panel ? tint(o.door ?? COL.wood2, 1.2) : (o.door ?? COL.wood2), y > 16 && o.doorLit);
+    }
+    P(fr, a0 + 8, 9, 0, 0xc9a24a);
+    for (let a = a0 - 2; a < a0 + 12; a++) { P(fr, a, 20, 0, trim); P(fr, a, 21, 1, trim); for (let d = 1; d <= 4; d++) P(fr, a, 22, d, o.canopy ?? 0x3b3e46); }
+    for (let y = 0; y < 20; y++) { P(fr, a0 - 1, y, 0, trim); P(fr, a0 + 10, y, 0, trim); }
+    P(fr, a0 + 12, 15, 1, COL.dark); P(fr, a0 + 12, 14, 1, COL.warm, true); P(fr, a0 + 12, 13, 1, COL.dark);
+  }
+  if (o.shop) {                                                                                 // vetrina, insegna, tenda a righe con frangia
+    for (let a = 3; a < W - 3; a++) for (let y = 2; y < 19; y++) { X(fr, a, y, 0); P(fr, a, y, -1, (a - 3) % 9 === 0 || y === 2 ? COL.wood : tint(o.shopLight ?? COL.warm, 0.85 + (y % 5) * 0.03), !((a - 3) % 9 === 0 || y === 2)); }
+    for (let a = 2; a < W - 2; a++) { P(fr, a, 1, 0, COL.wood); P(fr, a, 19, 0, COL.wood); P(fr, a, 20, 0, COL.wood); }
+    for (let s = 0; s < 7; s++) for (let a = 1; a < W - 1; a++) P(fr, a, 23 - s, s + 1, ((a >> 2) & 1) ? 0xf7f4ee : o.shop);
+    for (let a = 1; a < W - 1; a++) if (a % 2 === 0) P(fr, a, 16, 7, ((a >> 2) & 1) ? 0xf7f4ee : o.shop);
+  }
+  // cornicione con dentelli
+  faces.forEach(f => { for (let a = -2; a <= f.L + 1; a++) { P(f, a, H, 1, trim); P(f, a, H + 1, 2, trim); P(f, a, H + 2, 2, tint(trim, 0.88)); if (a % 3 === 0) P(f, a, H, 2, tint(trim, 0.8)); } });
+  // tetto a falde (colmo lungo x) con tegole a file alternate
+  const half = Math.floor(D / 2) + 2;
+  for (let k = 0; k <= half; k++) {
+    const z0 = k - 2, z1 = D + 1 - k, y = R0 + k; if (z1 < z0) break;
+    for (let x = -3; x <= W + 2; x++) for (const z of z0 === z1 ? [z0] : [z0, z1]) v.set(x, y, z, tint(o.roof, (k & 1 ? 0.86 : 1) * (0.9 + hash(x >> 1, y, z) * 0.18)));
+    for (const x of [-1, W]) for (let z = z0 + 1; z < z1; z++) v.set(x, y, z, k < 2 ? trim : tint(o.gable ?? o.wall, 0.95));
+  }
+  for (let y = R0 + 4; y < R0 + half + 6; y++) for (let x = W - 14; x < W - 8; x++) for (let z = 8; z < 14; z++) if (x === W - 14 || x === W - 9 || z === 8 || z === 13) v.set(x, y, z, tint(0x8a5a4a, 0.85 + hash(x, y, z) * 0.2));
+  for (let x = W - 15; x < W - 7; x++) for (let z = 7; z < 15; z++) v.set(x, R0 + half + 6, z, 0x5a5a5a);
+  for (let y = 0; y < H + 1; y++) { v.set(-1, y, D, 0x7a7d86); }                                  // grondaia sull'angolo
+  const inside = (x, y, z) => (x > 0 && x < W - 1 && z > 0 && z < D - 1 && y >= 0 && y < R0 + 1) || (y >= R0 && x > -3 && x < W + 2 && z > (y - R0) - 2 && z < D + 1 - (y - R0) && y < R0 + half);
+  return { v, inside, W, D, H };
+}
+function putBuilding(b, x, z, rot) { return place(b.v, 0.125, x, 0.25, z, rot, scene, { inside: b.inside }); }
+function signBoard(str, col, bg, vertical = false, sc = 1) {                                   // insegna al neon
+  const v = new Vox(), L = str.length, w = (vertical ? 7 : L * 6 + 3) * sc, h = (vertical ? L * 8 + 3 : 11) * sc;
+  v.box(0, 0, 0, w, h, 1, bg); text(v, str, 2 * sc, h - 2 * sc, 1, col, true, vertical, sc);
+  for (let x = 0; x < w; x++) { v.set(x, 0, 1, col, true); v.set(x, h - 1, 1, col, true); } for (let y = 0; y < h; y++) { v.set(0, y, 1, col, true); v.set(w - 1, y, 1, col, true); }
+  return v;
+}
+
+/* ============================== PERSONE (cubetti da 6 cm) ============================== */
+function person(o) {
+  const skin = o.skin ?? 0xeab894, hair = o.hair ?? 0x2e221b, shirt = o.shirt, pants = o.pants, body = new Vox();
+  for (let x = 1; x < 11; x++) for (let y = 0; y < 10; y++) for (let z = 0; z < 6; z++) body.set(x, y, z, y === 0 ? 0x2b2522 : y > 7 && (x < 3 || x > 8) ? tint(shirt, 0.9) : shirt);
+  for (let x = 4; x < 8; x++) body.set(x, 9, 6, tint(shirt, 0.8));                                // colletto
+  if (o.jacket) for (let y = 1; y < 10; y++) for (let x = 1; x < 11; x++) if (x < 5 || x > 6) body.set(x, y, 5, o.jacket);
+  for (const ax of [-1, 11]) for (let y = 0; y < 10; y++) for (let z = 1; z < 5; z++) for (let dx = 0; dx < 1; dx++) body.set(ax + dx, y, z, y < 4 ? skin : (o.jacket ?? shirt));
+  for (const ax of [-1, 11]) for (let z = 1; z < 5; z++) body.set(ax, -1, z, skin);
+  for (let x = 4; x < 8; x++) for (let z = 1; z < 5; z++) body.set(x, 10, z, skin);               // collo
+  for (let x = 2; x < 10; x++) for (let y = 11; y < 20; y++) for (let z = -1; z < 7; z++) body.set(x, y, z, skin);
+  for (let x = 2; x < 10; x++) for (let z = -1; z < 7; z++) { body.set(x, 20, z, hair); body.set(x, 19, z, hair); }
+  for (let x = 2; x < 10; x++) for (let y = 13; y < 19; y++) body.set(x, y, -2, hair);
+  for (let y = 14; y < 19; y++) for (let z = -1; z < 4; z++) { body.set(1, y, z, hair); body.set(10, y, z, hair); }
+  if (o.long) for (let x = 2; x < 10; x++) for (let y = 8; y < 14; y++) body.set(x, y, -2, hair);
+  for (const ex of [3, 7]) { body.set(ex, 15, 7, 0xffffff); body.set(ex + 1, 15, 7, 0x1b1c20); body.set(ex, 16, 7, 0xffffff); body.set(ex + 1, 16, 7, 0x2a2a2a); body.set(ex, 17, 7, hair); body.set(ex + 1, 17, 7, hair); }
+  body.set(5, 14, 7, tint(skin, 0.9)); body.set(6, 14, 7, tint(skin, 0.9)); body.set(5, 13, 7, tint(skin, 0.95));
+  for (let x = 4; x < 8; x++) body.set(x, 12, 7, 0xa0524a);
+  if (o.cap) { for (let x = 1; x < 11; x++) for (let z = -2; z < 7; z++) body.set(x, 21, z, o.cap); for (let x = 2; x < 10; x++) for (let z = 7; z < 10; z++) body.set(x, 20, z, o.cap); }
+  const leg = new Vox();
+  for (let x = 0; x < 4; x++) for (let y = -12; y < 0; y++) for (let z = 0; z < 4; z++) leg.set(x, y, z, y > -3 ? tint(pants, 0.92) : pants);
+  for (let x = 0; x < 4; x++) for (let z = -1; z < 6; z++) { leg.set(x, -13, z, 0xf4f4f6); leg.set(x, -14, z, 0xd8d8dc); }
+  return { body, leg };
+}
+const walkers = [];
+function addPerson(x, z, ang, o, walk = 0, seat = false) {
+  const S = 0.0625, g = new THREE.Group(), p = person(o), hip = seat ? 0.47 : 0.875; g.position.set(x, 0.25, z); g.rotation.y = ang; scene.add(g);
+  place(p.body, S, 0, hip, 0, 0, g, { center: false, offset: [-6 * S, 0, -3 * S] });
+  const legs = [1.5, 6.5].map(lx => { const piv = new THREE.Group(); piv.position.set((lx - 6 + 2) * S, hip, 0); g.add(piv); place(p.leg, S, 0, 0, 0, 0, piv, { center: false, offset: [-2 * S, 0, -2 * S] }); if (seat) piv.rotation.x = -1.45; return piv; });
+  walkers.push({ g, legs, walk, x0: x, ph: rnd() * 6, seat });
+  return g;
+}
+
+/* ============================== VEICOLI (cubetti da 6 cm) ============================== */
+function car(body, o = {}) {
+  const v = new Vox(), L = o.L ?? 68, W = 28, glass = 0x1d2b40, R = 6;
+  const prof = x => { const t = x / L; return o.sport ? 9 + Math.round(4 * Math.sin(Math.PI * t)) : 11 + (t > 0.25 && t < 0.9 ? 1 : 0); };   // altezza della carrozzeria lungo l'auto
+  for (let x = 0; x < L; x++) { const top = prof(x); for (let y = 3; y < top; y++) for (let z = 0; z < W; z++) {
+    const cx = Math.min(x, L - 1 - x), cz = Math.min(z, W - 1 - z); if (cx < 2 && cz < 2 && cx + cz < 2) continue; if (y === top - 1 && (cx < 1 || cz < 1)) continue;
+    v.set(x, y, z, y === 3 ? 0x2b2c31 : y === 6 && (z === 0 || z === W - 1) ? tint(body, 0.8) : body); } }
+  const c0 = o.sport ? 22 : 18, c1 = o.sport ? 46 : 52, ch = o.sport ? 7 : 9, by = prof(L / 2) - 1;
+  for (let y = by; y < by + ch; y++) { const k = y - by, x0 = c0 + Math.round(k * (o.sport ? 1.3 : 0.6)), x1 = c1 - Math.round(k * (o.sport ? 1.6 : 1.1));
+    for (let x = x0; x < x1; x++) for (let z = 2 + (k > ch - 3 ? 1 : 0); z < W - 2 - (k > ch - 3 ? 1 : 0); z++) {
+      const pillar = x === x0 || x === x1 - 1 || (!o.sport && Math.abs(x - (x0 + x1) / 2) < 1), roof = y === by + ch - 1;
+      const outer = z === 2 || z === W - 3 || x === x0 || x === x1 - 1 || roof;
+      if (outer) v.set(x, y, z, roof || pillar ? body : ((x + y) % 6 < 2 ? 0x3a5478 : glass));
+    } }
+  for (const wx of [12, L - 13]) for (const wz of [-1, W - 4]) for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) { const d = Math.hypot(dx, dy); if (d > R + 0.3) continue;
+    for (let z = wz; z < wz + 5; z++) v.set(wx + dx, R + dy, z, d < 2.5 ? 0xd5d7dc : d < 3.6 ? 0x6d7078 : 0x1b1c20); }
+  for (const z of [3, W - 8]) for (let dz = 0; dz < 5; dz++) for (let y = 7; y < 9; y++) { v.set(L, y, z + dz, 0xfff6d0, true); v.set(-1, y, z + dz, 0xff3020, true); }
+  for (let z = 9; z < W - 9; z++) for (let y = 5; y < 8; y++) v.set(L, y, z, (z + y) % 2 ? 0x2b2c31 : 0x55585f);
+  for (let z = 1; z < W - 1; z++) { v.set(L, 4, z, 0x8d929c); v.set(-1, 4, z, 0x8d929c); }
+  if (o.taxi) for (let x = 30; x < 40; x++) for (let z = 10; z < 18; z++) for (let y = by + ch; y < by + ch + 3; y++) v.set(x, y, z, 0xffe680, true);
+  if (o.police) for (let x = 2; x < L - 2; x++) for (const z of [0, W - 1]) for (let y = 7; y < 9; y++) v.set(x, y, z, 0x2453b0);
+  return v;
+}
+function bus() {
+  const v = new Vox(), L = 160, W = 40, H = 50;
+  for (let x = 0; x < L; x++) for (let y = 4; y < H; y++) for (let z = 0; z < W; z++) {
+    if (!(x === 0 || x === L - 1 || z === 0 || z === W - 1 || y === 4 || y === H - 1)) continue;
+    const win = (z === 0 || z === W - 1) && y > 20 && y < 38 && x > 4 && x < L - 14 && x % 18 > 1, front = x === L - 1 && y > 16 && y < 44 && z > 3 && z < W - 4;
+    v.set(x, y, z, win ? (hash(x >> 4, 1, z) < 0.7 ? 0xfff0c8 : 0x2a3a52) : front ? 0x1d2b40 : y < 12 ? 0x2b2c31 : y > 44 ? 0xeeeeea : 0x2f9fd8, win && hash(x >> 4, 1, z) < 0.7);
+  }
+  for (const wx of [24, 128]) for (const wz of [-1, W - 5]) for (let dx = -8; dx <= 8; dx++) for (let dy = -8; dy <= 8; dy++) { const d = Math.hypot(dx, dy); if (d > 8) continue; for (let z = wz; z < wz + 6; z++) v.set(wx + dx, 8 + dy, z, d < 3.5 ? 0xd5d7dc : 0x1b1c20); }
+  for (const z of [5, W - 10]) for (let dz = 0; dz < 5; dz++) for (let y = 9; y < 12; y++) v.set(L, y, z + dz, 0xfff6d0, true);
+  text(v, 'CENTRO', 30, 18, W, 0xffe680, true);
+  return v;
+}
+
+/* ============================== ARREDO (cubetti da 12,5 cm) ============================== */
+function tree(r = 10, h = 22) {
+  const v = new Vox(); for (let y = 0; y < h; y++) for (let x = 0; x < 3; x++) for (let z = 0; z < 3; z++) v.set(x, y, z, tint(COL.wood, 0.85 + hash(x, y, z) * 0.2));
+  const clumps = [[0, 0, 0, r], [r * 0.6, -r * 0.2, 0, r * 0.7], [-r * 0.6, -r * 0.1, r * 0.3, r * 0.7], [0, r * 0.5, -r * 0.3, r * 0.65], [0.2 * r, -0.3 * r, -0.6 * r, r * 0.6]];
+  for (const [cx, cy, cz, cr] of clumps) for (let x = -cr; x <= cr; x++) for (let y = -cr; y <= cr; y++) for (let z = -cr; z <= cr; z++) {
+    const d = Math.hypot(x, y * 1.15, z); if (d > cr || d < cr - 3 || hash(x + cx * 7, y, z) < 0.1) continue;
+    v.set(Math.round(cx + x) + 1, Math.round(h + r * 0.4 + cy + y), Math.round(cz + z) + 1, tint([0x3f7a35, 0x4f8a3a, 0x5f9a42, 0x356a2e][Math.floor(hash(z, x, y) * 4)], y > cr * 0.4 ? 1.12 : 1));
+  }
+  return v;
+}
+function lampPost() { const v = new Vox(), S2 = 1; v.box(-1, 0, -1, 3, 3, 3, COL.dark); v.box(0, 3, 0, 2, 36, 2, 0x4a4d55); v.box(0, 36, 0, 10, 38, 2, 0x4a4d55); v.box(7, 33, -1, 12, 36, 3, COL.dark); v.box(8, 32, 0, 11, 33, 2, 0xfff0c0, true); for (let y = 10; y < 13; y++) v.box(-1, y, -1, 3, y + 1, 3, 0x3a3d44); return v; }
+function bench() { const v = new Vox(); for (let x = 0; x < 14; x++) { v.set(x, 3, 0, COL.wood2); v.set(x, 3, 2, COL.wood2); v.set(x, 5, 3, COL.wood2); v.set(x, 7, 3, COL.wood2); } for (const x of [1, 12]) { v.box(x, 0, 0, x + 1, 3, 4, COL.dark); v.box(x, 3, 3, x + 1, 8, 4, COL.dark); } return v; }
+function planter() { const v = new Vox(); v.box(0, 0, 0, 10, 5, 10, (x, y, z) => tint(COL.concrete, 0.9 + hash(x, y, z) * 0.15)); v.box(1, 5, 1, 9, 6, 9, 0x4a3a2a); return v; }
+
+/* ============================== COSTRUZIONE A TAPPE ============================== */
+const steps = [];
+const step = (name, fn) => steps.push([name, fn]);
+
+step('strade e marciapiedi', () => {
+  const S = 0.25, g = new Vox(), X0 = -128, X1 = 168, Z0 = -128, Z1 = 128;
+  for (let x = X0; x < X1; x++) for (let z = Z0; z < Z1; z++) {
+    const roadX = Math.abs(z) < 14, roadZ = Math.abs(x) < 14, walkX = Math.abs(z) < 24, walkZ = Math.abs(x) < 24;
+    if (roadX || roadZ) {
+      let c = tint(hash(x, 0, z) < 0.5 ? COL.asph : COL.asph2, 0.95 + hash(z, x, 3) * 0.1);
+      if (roadX && !roadZ && z === 0 && (x & 15) < 8) c = COL.line;
+      if (roadZ && !roadX && x === 0 && (z & 15) < 8) c = COL.line;
+      if (roadX && Math.abs(x) >= 15 && Math.abs(x) < 22 && (z & 3) < 2) c = COL.line;
+      if (roadZ && Math.abs(z) >= 15 && Math.abs(z) < 22 && (x & 3) < 2) c = COL.line;
+      if (hash(x, 9, z) < 0.01) c = 0x2a2b32;                                                      // tombini e crepe
+      g.set(x, 0, z, c);
+    } else if (walkX || walkZ) {
+      const edge = (walkX && Math.abs(z) === 14) || (walkZ && Math.abs(x) === 14);
+      g.set(x, 0, z, COL.walk2); g.set(x, 1, z, edge ? COL.curb : ((x & 3) === 0 || (z & 3) === 0) ? COL.walk2 : tint(COL.walk, 0.95 + hash(x >> 2, 1, z >> 2) * 0.1));
+    } else {
+      const park = x < -40 && z > 28 && z < 96;
+      g.set(x, 0, z, COL.walk2); g.set(x, 1, z, park ? tint(hash(x, 1, z) < 0.5 ? COL.grass : COL.grass2, 0.9 + hash(z, 2, x) * 0.2) : ((x % 6 === 0) || (z % 6 === 0)) ? COL.walk2 : tint(COL.plaza, 0.95 + hash(x / 6 | 0, 2, z / 6 | 0) * 0.1));
+      if (park && hash(x, 5, z) < 0.012) g.set(x, 2, z, [0xf4c542, 0xffffff, 0xe8414f][Math.floor(hash(z, 5, x) * 3)]);
+    }
+  }
+  place(g, S, 0, 0, 0, 0, scene, { center: false, noBottom: true, noShadow: true });
+  const far = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.MeshLambertMaterial({ color: '#1f2a1f' })); far.rotation.x = -Math.PI / 2; far.position.y = 0.2; far.receiveShadow = true; scene.add(far);
+});
+step('palazzine e fruttivendolo', () => {
+  const TH = [{ x: -27, wall: 0xc8744a, roof: 0x6a3a2a, floors: 3, shutter: 0x2f5d8a, balcony: true, flowers: true, doorA: 28 },
+    { x: -18.2, wall: 0xe9d68f, plaster: true, roof: 0x8a3a2a, floors: 3, shop: 0x3f9a4a, shutter: 0x3f7a4a, flowers: true },
+    { x: -9.4, wall: 0x8fc6e8, plaster: true, roof: 0x3b4a5a, floors: 4, shutter: 0xa03a2e, balcony: true, flowers: true, doorA: 28 }];
+  for (const t of TH) putBuilding(building({ w: 8.25, d: 7.5, ...t }), t.x, -14.4, 0);
+  place(signBoard('FRUTTA', 0x9ef07a, 0x1d2a1a), 0.0625, -18.2, 2.95, -10.0, 0);
+  const v = new Vox(); for (let k = 0; k < 4; k++) { for (let x = k * 18; x < k * 18 + 16; x++) for (let y = 0; y < 8; y++) for (let z = 0; z < 12; z++) if (x === k * 18 || x === k * 18 + 15 || z === 0 || z === 11 || y === 0 || y % 3 === 0 && (z === 0 || z === 11)) v.set(x, y, z, tint(COL.wood2, 0.85 + hash(x, y, z) * 0.25));
+    for (let x = k * 18 + 1; x < k * 18 + 15; x++) for (let z = 1; z < 11; z++) { const fc = [0xd8343a, 0xf39a2c, 0xf4d03f, 0x8cc63f][k]; v.set(x, 8, z, (x + z) % 3 === 0 ? tint(fc, 0.8) : fc); if ((x + z) % 4 === 0) v.set(x, 9, z, fc); } }
+  place(v, 0.0625, -18.2, 0.5, -9.3, 0);
+});
+step('bar con insegna al neon', () => {
+  const b = building({ w: 10, d: 8, floors: 2, wall: 0x6a4a3e, roof: 0x2b2522, shutter: 0x1b1c20, shop: 0xc8283a, shopLight: 0xffb347, litRate: 0.7, curtain: 0x8a2a2a });
+  putBuilding(b, 12, -14.1, 0);
+  place(signBoard('BAR', 0xff4fd8, 0x1a0f1e, false, 2), 0.0625, 12, 3.4, -9.95, 0);
+  lampLight(12, 2.6, -8.2, '#ff7ac8', 5, 7);
+  const v = new Vox(); for (const tx of [0, 48]) { v.box(tx + 8, 0, 8, tx + 10, 12, 10, COL.dark); for (let x = tx + 1; x < tx + 17; x++) for (let z = 1; z < 17; z++) if (Math.hypot(x - tx - 9, z - 9) < 8) v.set(x, 12, z, 0xf4f4f2);
+    for (const cx of [tx - 7, tx + 21]) { v.box(cx, 7, 3, cx + 5, 8, 14, 0xc8283a); v.box(cx + (cx < tx ? 0 : 4), 8, 3, cx + (cx < tx ? 1 : 5), 16, 14, 0xc8283a); for (const lz of [3, 13]) v.box(cx + 1, 0, lz, cx + 2, 7, lz + 1, COL.dark); } }
+  place(v, 0.0625, 12, 0.5, -8.4, 0);
+  addPerson(10.95, -8.4, Math.PI / 2, { shirt: 0x2f6fd6, pants: 0x2f3440, hair: 0x4f3322 }, 0, true); addPerson(13.05, -8.4, -Math.PI / 2, { shirt: 0xf28ab0, pants: 0x2b2b30, long: true, hair: 0x9c5a2a }, 0, true);
+});
+step('torre di uffici', () => {
+  const v = new Vox(), W = 80, D = 80, H = 240;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let z = 0; z < D; z++) {
+    if (!(x === 0 || x === W - 1 || z === 0 || z === D - 1)) continue;
+    const a = x + z, fl = Math.floor(y / 24), band = y % 24 < 3, mull = a % 10 === 0, cell = fl * 97 + Math.floor(a / 10), lit = hash(cell, 1, 3) < 0.4;
+    v.set(x, y, z, band ? tint(0xa7afbf, 0.95 + hash(a, y, 1) * 0.08) : mull ? 0x7d8697 : lit ? tint(hash(cell, 2, 2) < 0.5 ? COL.cold : COL.warm, 0.85 + (y % 24) * 0.008) : ((a + y) % 11 < 2 ? 0x2f4766 : 0x1c2e48), !band && !mull && lit);
+  }
+  v.box(-2, 0, -2, W + 2, 10, D + 2, (x, y, z) => tint(0x8d929c, 0.9 + hash(x, y, z) * 0.12)); v.clear(28, 0, D + 1, 52, 9, D + 2); v.box(28, 0, D + 1, 52, 9, D + 2, COL.warm, true);
+  v.box(-2, H, -2, W + 2, H + 4, D + 2, 0x8d929c); v.box(16, H + 4, 16, 32, H + 12, 32, 0x6f7480); v.box(50, H + 4, 50, 52, H + 30, 52, 0x8d929c); v.set(50, H + 30, 50, 0xff3020, true);
+  const inside = (x, y, z) => x > 0 && x < W - 1 && z > 0 && z < D - 1 && y >= 0 && y < H;
+  place(v, 0.125, 24, 0.25, -16, 0, scene, { inside });
+});
+step('hotel e polizia', () => {
+  putBuilding(building({ w: 9, d: 8.5, floors: 6, wall: 0xe8dcc2, plaster: true, roof: 0x7a3a2a, shutter: 0x6b2a2a, balcony: true, doorA: 31, doorLit: true, canopy: 0xc8463a }), -11, 15.2, Math.PI);
+  place(signBoard('HOTEL', 0xff5a4a, 0x1a1010, true), 0.125, -15.6, 6.2, 10.7, Math.PI);
+  putBuilding(building({ w: 10, d: 8, floors: 2, wall: 0xf2f4f8, plaster: true, roof: 0x5a6070, shutter: 0x2453b0, base: 0x2453b0, doorA: 35, doorLit: true, canopy: 0x2453b0, door: 0x8fbcd6 }), 12, 14.5, Math.PI);
+  place(signBoard('POLIZIA', 0xffffff, 0x2453b0), 0.0625, 12, 3.1, 10.35, Math.PI);
+});
+step('parco, alberi e fontana', () => {
+  for (const [x, z, r] of [[-28, 10, 11], [-22, 23, 10], [-30, 26, 12], [-14, 27, 9], [-26, 17.5, 7]]) place(tree(r * 2 * 0.55 | 0, 20 + r), 0.125, x, 0.5, z);
+  place(bench(), 0.125, -19, 0.5, 13, 0); place(bench(), 0.125, -24, 0.5, 21, Math.PI / 2);
+  const v = new Vox(); for (let x = -28; x <= 28; x++) for (let z = -28; z <= 28; z++) { const d = Math.hypot(x, z); if (d <= 28) { v.set(x, 0, z, tint(COL.concrete, 0.9 + hash(x, 0, z) * 0.15)); if (d > 25) v.box(x, 1, z, x + 1, 7, z + 1, tint(COL.concrete, 0.92 + hash(x, 3, z) * 0.12)); else v.set(x, 1 + (hash(x, 1, z) < 0.3 ? 1 : 0), z, hash(x, 2, z) < 0.5 ? 0x5ec8f0 : 0x8adcf7, true); } }
+  for (let x = -5; x <= 5; x++) for (let z = -5; z <= 5; z++) if (Math.hypot(x, z) < 5) v.box(x, 1, z, x + 1, 12, z + 1, COL.concrete);
+  for (let x = -10; x <= 10; x++) for (let z = -10; z <= 10; z++) if (Math.hypot(x, z) < 10 && Math.hypot(x, z) > 7) v.set(x, 12, z, 0x8adcf7, true);
+  for (let y = 12; y < 30; y++) for (const [dx, dz] of [[0, 0], [1, 0], [0, 1]]) v.set(dx, y, dz, 0xbfeaff, true);
+  place(v, 0.0625, -27, 0.5, 17.5); lampLight(-27, 1.2, 17.5, '#7fd8ff', 8, 9);
+});
+step('distributore di benzina', () => {
+  const v = new Vox(), red = 0xd8343a;
+  v.box(0, 0, 0, 72, 1, 56, (x, y, z) => tint(COL.concrete, 0.9 + hash(x, y, z) * 0.12));
+  for (const px of [12, 58]) for (const pz of [8, 48]) v.box(px, 1, pz, px + 3, 36, pz + 3, COL.white);
+  v.box(6, 36, 4, 66, 40, 54, red); v.box(6, 40, 4, 66, 41, 54, 0xffffff);
+  for (let x = 10; x < 62; x += 8) v.box(x, 35, 10, x + 5, 36, 48, 0xfff2d0, true);
+  for (const px of [24, 44]) { v.box(px, 1, 22, px + 6, 2, 34, COL.white); v.box(px + 1, 2, 25, px + 5, 16, 31, 0xf4f4f6); v.box(px + 1, 13, 25, px + 5, 16, 31, red); v.box(px + 5, 9, 26, px + 6, 12, 30, 0x3aff8a, true); v.box(px, 6, 24, px + 1, 9, 26, COL.dark); }
+  text(v, 'BENZINA', 13, 39, 54, 0xffffff, true);
+  place(v, 0.125, 21, 0.25, 22, Math.PI); lampLight(21, 4.2, 22, '#fff2d8', 16, 12);
+});
+step('viadotto, stazione e treno', () => {
+  const v = new Vox(), x0 = 128, x1 = 144;
+  for (let z = -200; z < 200; z++) { v.box(x0, 22, z, x1, 25, z + 1, (x, y, zz) => tint(COL.concrete, 0.9 + hash(x, y, zz) * 0.12)); v.set(x0, 25, z, 0x9a958c); v.set(x0, 26, z, 0x9a958c); if (z % 4 === 0) v.box(x0 + 3, 25, z, x1 - 3, 26, z + 1, 0x6b5544); }
+  for (let z = -200; z < 200; z++) for (const x of [x0 + 5, x1 - 6]) v.set(x, 26, z, 0x6d7078);
+  for (let z = -196; z < 200; z += 40) v.box(x0 + 5, 0, z, x0 + 11, 22, z + 5, (x, y, zz) => tint(0xa8a39a, 0.9 + hash(x, y, zz) * 0.12));
+  v.box(x0 - 14, 22, -40, x0, 26, 40, 0xd9d6cf); for (let z = -40; z < 40; z++) v.set(x0 - 1, 26, z, 0xf2c230);
+  for (let z = -36; z < 40; z += 12) v.box(x0 - 12, 26, z, x0 - 11, 38, z + 1, COL.steel); v.box(x0 - 15, 38, -40, x0 + 1, 39, 40, 0x2f6fd6);
+  for (let k = 0; k < 22; k++) v.box(x0 - 14, k, 40 + k * 2, x0 - 9, k + 1, 42 + k * 2, 0xc9c4bb);
+  place(v, 0.25, 0, 0.25, 0, 0, scene, { center: false });
+  place(signBoard('STAZIONE', 0xffffff, 0x2f6fd6), 0.0625, 31.4, 8.7, 0, Math.PI / 2);
+  lampLight(31.5, 8.5, -6, '#dfe8ff', 10, 12); lampLight(31.5, 8.5, 6, '#dfe8ff', 10, 12);
+  for (let i = 0; i < 3; i++) {
+    const c = new Vox(), L = 160, W = 46, H = 52;
+    for (let x = 0; x < L; x++) for (let y = 4; y < H; y++) for (let z = 0; z < W; z++) {
+      if (!(x === 0 || x === L - 1 || z === 0 || z === W - 1 || y === 4 || y === H - 1)) continue;
+      const win = (z === 0 || z === W - 1) && y > 22 && y < 38 && x % 20 > 3 && x % 20 < 18, door = (z === W - 1) && (x > 24 && x < 34 || x > 126 && x < 136) && y < 44 && y > 6;
+      c.set(x, y, z, win ? (hash(x >> 4, i, z) < 0.8 ? tint(0xfff0c8, 0.9 + (y - 22) * 0.01) : 0x2a3a52) : door ? 0x8d929c : (y > 12 && y < 17) ? 0xd8343a : y > 42 ? 0xd5d7dc : 0xf4f5f7, win && hash(x >> 4, i, z) < 0.8);
+    }
+    c.box(8, 0, 4, L - 8, 4, W - 4, COL.dark);
+    if (i === 2) { for (let y = 24; y < 40; y++) for (let z = 6; z < W - 6; z++) c.set(L - 1, y, z, 0x1d2733); for (const z of [8, W - 12]) c.box(L - 1, 12, z, L, 15, z + 4, COL.warm, true); }
+    place(c, 0.0625, 0, 0, i * 10.4, -Math.PI / 2, trainG, { inside: (x, y, z) => x > 0 && x < L - 1 && z > 0 && z < W - 1 && y > 4 && y < H - 1 });
+  }
+});
+const trainG = new THREE.Group(); scene.add(trainG); trainG.position.set(34, 6.75, -40);
+const tlLamps = [], movers = [];
+let pR, pB;
+step('lampioni, semafori, arredo', () => {
+  for (const [x, z, r] of [[-30, -5.6, 0], [-16, -5.6, 0], [-2, -5.6, 0], [10, -5.6, 0], [24, -5.6, 0], [-30, 5.6, Math.PI], [-16, 5.6, Math.PI], [10, 5.6, Math.PI], [24, 5.6, Math.PI], [5.6, 18, -Math.PI / 2], [-5.6, -22, Math.PI / 2]]) {
+    place(lampPost(), 0.125, x, 0.5, z, r + Math.PI / 2, scene, { center: false });
+    const ox = Math.cos(r + Math.PI / 2) * 1.2, oz = -Math.sin(r + Math.PI / 2) * 1.2; lampLight(x + ox, 4.0, z + oz);
+  }
+  for (const [x, z, r] of [[4.8, -4.8, 0], [-4.8, 4.8, Math.PI], [4.8, 4.8, Math.PI / 2], [-4.8, -4.8, -Math.PI / 2]]) {
+    const v = new Vox(); v.box(0, 0, 0, 2, 52, 2, 0x4a4d55); v.box(-2, 52, -1, 4, 68, 2, COL.dark); for (let y = 54; y < 68; y += 2) v.box(-3, y, -1, -2, y + 1, 2, 0x22232a);
+    const g = place(v, 0.0625, x, 0.5, z, r);
+    const mk = (y, c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.05), new THREE.MeshBasicMaterial({ color: c, toneMapped: false })); m.position.set(0, y, 0.1); g.add(m); return m; };
+    tlLamps.push({ r: mk(4.05, '#ff3b30'), y: mk(3.75, '#ffb000'), g: mk(3.45, '#3aff6a'), ph: r });
+  }
+  for (const [x, z] of [[-24, -7], [-12, -7], [18, -7], [-23, 7], [16, 7]]) { place(planter(), 0.125, x, 0.5, z); place(tree(7, 14), 0.125, x, 1.25, z); }
+  { const v = new Vox(); v.box(0, 0, 0, 28, 24, 24, 0xf7f7f5); v.box(-2, 36, -4, 30, 40, 28, 0xe8524a); for (let x = -2; x < 30; x += 4) v.box(x, 32, 24, x + 2, 36, 30, 0xffffff); v.box(2, 24, 2, 4, 36, 4, COL.steel); v.box(24, 24, 2, 26, 36, 4, COL.steel); v.box(2, 12, 22, 26, 22, 24, COL.warm, true); text(v, 'HOT DOG'.replace(' ', ''), 1, 39, 28, 0xffffff, true); place(v, 0.0625, -8, 0.5, -7.2, 0); }
+  { const v = new Vox(); v.box(0, 0, 0, 6, 12, 6, 0xd83a2e); v.box(-2, 6, 2, 8, 8, 4, 0xd83a2e); v.box(1, 12, 1, 5, 14, 5, 0xe8524a); place(v, 0.0625, 7, 0.5, 6.5); }
+  { const v = new Vox(); v.box(0, 0, 0, 6, 14, 6, 0x3f9a4a); v.box(-1, 14, -1, 7, 15, 7, 0x2f7a3a); place(v, 0.0625, -4, 0.5, -6.2); place(v, 0.0625, 27, 0.5, 6.4); }
+});
+step('auto, bus e polizia', () => {
+  place(car(0xf2c230, { taxi: true }), 0.0625, 4.5, 0.25, -11.8, Math.PI / 2);
+  place(bus(), 0.0625, -14, 0.25, 2.3, Math.PI);
+  place(car(0x2b2c31), 0.0625, 2.3, 0.25, 22, -Math.PI / 2);
+  const police = place(car(0xf4f4f6, { police: true }), 0.0625, 7, 0.25, 9.3, 0);
+  pR = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.15, 0.4), new THREE.MeshBasicMaterial({ color: '#ff2a2a', toneMapped: false })); pB = pR.clone(); pB.material = new THREE.MeshBasicMaterial({ color: '#2a6bff', toneMapped: false });
+  pR.position.set(-0.25, 1.32, 0); pB.position.set(0.25, 1.32, 0); police.add(pR, pB);
+  for (const [col, z, dir, x0, spd, sport] of [[0xe2493f, 1.75, 1, -40, 7, true], [0x6fd3b8, -1.75, -1, 30, 5, false], [0xf5f5f5, 1.75, 1, 5, 6, false]]) {
+    const g = place(car(col, { sport }), 0.0625, x0, 0.25, z, dir > 0 ? 0 : Math.PI); movers.push({ g, dir, spd });
+    const hl = new THREE.SpotLight('#fff2d0', 25, 18, 0.5, 0.6, 1.2); hl.position.set(2.1, 0.5, 0); const tg = new THREE.Object3D(); tg.position.set(8, 0, 0); g.add(hl, tg); hl.target = tg;
+  }
+});
+step('persone', () => {
+  addPerson(-1.5, -4.7, 0, { shirt: 0xe8524a, pants: 0x2f3a55 });                                      // il protagonista
+  for (const [x, z, a, o, w] of [[-22, -4.9, Math.PI / 2, { shirt: 0x4fbfa8, pants: 0x3f5f8f, cap: 0x2f6fd6 }, 1.3], [8, -4.9, -Math.PI / 2, { shirt: 0xf4c542, pants: 0x2f3440, long: true, hair: 0x9c5a2a }, 1.1],
+    [-12, 4.9, Math.PI / 2, { shirt: 0xffffff, jacket: 0x3b3e45, pants: 0x34373d, hair: 0x16151a }, 1.2], [18, 4.9, -Math.PI / 2, { shirt: 0xb58be0, pants: 0x8a6a4a, skin: 0xa66d4b, hair: 0x16151a }, 1.0],
+    [-19, -8.4, Math.PI, { shirt: 0x7aa7e8, pants: 0x3f5f8f, skin: 0xd39a73 }, 0], [-4.6, 15, 0, { shirt: 0xf26d5b, pants: 0x2f3440, long: true, hair: 0xd8b36a }, 0.9]]) addPerson(x, z, a, o, w);
+});
+step('sfondo nella nebbia', () => {
+  for (let k = 0; k < 26; k++) { const a = k / 26 * Math.PI * 2, r = 70 + rnd() * 25, h = 8 + rnd() * 26, w = 6 + rnd() * 8;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), new THREE.MeshLambertMaterial({ color: '#2a3040' })); m.position.set(Math.cos(a) * r + 4, h / 2, Math.sin(a) * r); scene.add(m); }
+});
+
+/* ============================== GIORNO / NOTTE, MINIMAPPA ============================== */
+let nightMode = true;
+function $(id) { return document.getElementById(id); }
+function applyMode() {
+  if (nightMode) {
+    scene.background = new THREE.Color('#141a28'); scene.fog = new THREE.FogExp2('#1a2132', 0.014);
+    hemi.intensity = 0.75; hemi.color.set('#9aaee0'); moon.intensity = 1.0; moon.color.set('#9fb4ff'); bloom.strength = 0.55; GLOW.color.setScalar(1);
+    lamps.forEach(l => l.visible = true); renderer.toneMappingExposure = 1.2; $('clock').textContent = '21:40 NOTTE';
+  } else {
+    scene.background = new THREE.Color('#9fc8ef'); scene.fog = new THREE.FogExp2('#b8d4ee', 0.006);
+    hemi.intensity = 1.5; hemi.color.set('#dfeaff'); moon.intensity = 2.6; moon.color.set('#fff2dc'); bloom.strength = 0.22; GLOW.color.setScalar(0.55);
+    lamps.forEach(l => l.visible = false); renderer.toneMappingExposure = 1.0; $('clock').textContent = '13:20 GIORNO';
+  }
+}
+$('dn').onclick = () => { nightMode = !nightMode; applyMode(); };
+$('rot').onclick = () => { controls.autoRotate = !controls.autoRotate; $('rot').textContent = 'ROTAZIONE: ' + (controls.autoRotate ? 'SÌ' : 'NO'); };
+let nearView = false;
+$('near').onclick = () => { nearView = !nearView; if (nearView) { camera.position.set(1.2, 3.4, -1.8); controls.target.set(12, 1.8, -10); controls.autoRotate = false; } else { camera.position.set(-40, 27, 42); controls.target.set(0, 4, -2); } $('near').textContent = nearView ? 'VISTA DALL\'ALTO' : 'VISTA RAVVICINATA'; };
+{ const g = $('map').getContext('2d'); g.fillStyle = '#0b0e14'; g.fillRect(0, 0, 190, 130); g.fillStyle = '#6b6a74'; g.fillRect(0, 58, 190, 14); g.fillRect(88, 0, 14, 130);
+  g.fillStyle = '#c9a24a'; g.fillRect(150, 0, 6, 130); for (const [x, y, c] of [[40, 30, '#d8834a'], [130, 30, '#ff4fd8'], [40, 100, '#e8dcc2'], [130, 100, '#2453b0'], [20, 95, '#4f8a3a']]) { g.fillStyle = c; g.fillRect(x - 12, y - 10, 24, 20); }
+  g.fillStyle = '#ffffff'; g.fillRect(84, 52, 6, 6); g.fillStyle = '#ff3b30'; g.fillRect(124, 22, 4, 4); }
+
+/* ============================== AVVIO E ANIMAZIONE ============================== */
+const clock = new THREE.Clock();
+(async () => {
+  for (const [name, fn] of steps) { $('loadStep').textContent = name; await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))); fn(); }
+  applyMode(); $('load').remove(); window.__voxReady = true;
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
+    for (const m of movers) { m.g.position.x += m.dir * m.spd * dt; if (m.g.position.x > 48) m.g.position.x = -48; if (m.g.position.x < -48) m.g.position.x = 48; }
+    trainG.position.z += 5 * dt; if (trainG.position.z > 70) trainG.position.z = -80;
+    for (const w of walkers) {
+      if (w.walk) { w.g.translateZ(w.walk * dt); if (Math.abs(w.g.position.x - w.x0) > 9) { w.g.rotation.y += Math.PI; w.g.translateZ(w.walk * dt * 2); } }
+      if (!w.seat) { const s = w.walk ? Math.sin(t * 7 + w.ph) * 0.55 : 0; w.legs[0].rotation.x = s; w.legs[1].rotation.x = -s; }
+    }
+    const on = (t * 4) % 2 < 1; if (pR) { pR.visible = on; pB.visible = !on; }
+    const ph = (t % 12) / 12; for (const l of tlLamps) { const p2 = (ph + (l.ph > 0.1 ? 0.5 : 0)) % 1; l.g.visible = p2 < 0.42; l.y.visible = p2 >= 0.42 && p2 < 0.5; l.r.visible = p2 >= 0.5; }
+    controls.update(); composer.render();
+  });
+})();
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
+</script>
+</body>
+</html>
