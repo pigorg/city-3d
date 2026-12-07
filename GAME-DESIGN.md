@@ -38,10 +38,10 @@ Il riferimento visivo è **`demo-voxel.html`**, una bozza navigabile del centro 
 ### Dimensione dei cubetti
 | Cosa | Lato del cubetto |
 |---|---|
-| Edifici | 12,5 cm |
-| Persone, veicoli, insegne | 6,25 cm |
-| Arredo urbano, alberi, lampioni | 12,5 cm |
-| Strade e marciapiedi | 25 cm |
+| Edifici | 6,25 cm (dimezzati il 7/12/2026 per avere più dettaglio) |
+| Persone e veicoli | 3,125 cm (insegne 6,25 cm) |
+| Arredo urbano, alberi, lampioni | 6,25 cm |
+| Strade e marciapiedi | 12,5 cm |
 
 ### Resa dei cubetti
 - Si disegnano solo le facce visibili.
@@ -180,7 +180,7 @@ Dopo l'inizio la mappa si "apre": compaiono più personaggi con il "!" e il gioc
 | 2 | Squilla il telefono: il suo amico **Danny** gli dice di raggiungerlo al Bar Centrale | camminare, leggere l'obiettivo |
 | 3 | Scende le scale della stazione e segue la colonna di luce fino al bar | seguire minimappa e segnali |
 | 4 | Al bar parla con Danny (c'è anche Rosie, la barista), che gli offre un caffè e un lavoretto | parlare (E), ordinare dal menù |
-| 5 | Prima missione: deve **ritirare un pacco** (dove e per conto di chi: da decidere) | camminare, interagire |
+| 5 | Prima missione: deve **ritirare un pacco nel vicolo dietro l'hotel** (deciso) e portarlo a Nora | camminare, interagire |
 | 6 | **Agguato** (deciso dall'utente): appena ritirato il pacco, un'auto cerca di investirlo e gli sparano addosso. Lui riesce a salire in un'auto | reagire, salire in auto (E) |
 | 7 | **Fuga in auto** dagli aggressori per la città. Se passa col rosso o investe un passante scatta l'**allerta polizia** (vedi §12) | guidare, scappare, evitare la polizia |
 | 8 | Seminati gli inseguitori, parte la trama vera: chi vuole il pacco e perché? Nessuno sa cosa contiene, nemmeno il protagonista | — (gancio della storia) |
@@ -206,19 +206,19 @@ Note sul tono dell'agguato: gli spari restano "da film d'azione", senza sangue. 
 - [x] **Il pacco è un mistero** (deciso): né il giocatore né il protagonista sanno cosa contiene. Subito dopo il ritiro **qualcuno cerca di catturarlo** (e prendersi il pacco). Il contenuto si scoprirà più avanti nella storia.
 - [x] **Cosa succede col pacco:** appena ritirato c'è un agguato (auto che cerca di investirlo, spari) e fuga in auto, poi eventuale allerta polizia (§9, §12).
 - [ ] **Il pacco (per più avanti):** cosa contiene davvero e chi lo vuole. Per ora resta un mistero che spinge avanti la storia.
-- [ ] **Chi tende l'agguato** (banda rivale? qualcuno legato a Danny? proposta: la banda di Big Lou).
+- [x] **Chi tende l'agguato:** la banda di **Big Lou** (deciso).
 - [x] **Carcere e ospedale:** 1000 € pagati in automatico; senza soldi si esce con saldo −1000 €. Una scena animata mostra l'uscita (§12, §13).
 - [x] **Saldo negativo:** non si può comprare niente finché il saldo non torna sopra zero (§13).
 - [x] **Missione fallita** (arresto o ospedale): si riparte dall'**ultimo punto della missione** (checkpoint) (§15).
 - [x] **Armi:** anche pistole e fucili, comprati in armeria o presi ai malviventi (§16).
 - [x] **Livelli di allerta:** tre livelli, di 1, 2 e 3 minuti; rubare un'auto della polizia porta subito al livello 3 (§12).
 - [x] **Passanti investiti:** restano storditi, arriva l'ambulanza, li carica e li porta via (§12).
-- [ ] **Prezzi indicativi:** guadagno di una missione, costo di un'auto, di un pasto, delle armi.
-- [ ] **Salvataggio:** automatico a fine missione, o in posti precisi (casa, hotel)?
-- [ ] **Casa del protagonista:** ne ha una dove dormire, salvare e tenere le auto?
+- [x] **Prezzi indicativi:** proposta approvata (vedi CAPITOLO-1.md §7).
+- [x] **Salvataggio:** automatico a ogni tappa e a fine missione.
+- [x] **Casa:** stanza sopra il Bar Centrale, in affitto da Rosie (sbloccata a fine capitolo 1).
 - [x] **Nome del protagonista: Marc** (deciso).
 - [x] **Nomi dei personaggi:** scelti da Claude su richiesta dell'utente (§20); l'amico si chiama **Danny**
-- [ ] **Danny:** amico sincero o sapeva cosa c'era nel pacco? (si può decidere più avanti) e ruolo (amico sincero? coinvolto in qualcosa?).
+- [x] **Danny è coinvolto** (deciso): sa più di quanto dice.
 - [x] **Insegne nel mondo:** cambiano con la lingua (§18).
 - [x] **Valuta:** formato € 1.250; più avanti $ con gli stessi importi (§18).
 - [ ] **Il cattivo o il problema principale** della storia.
@@ -332,12 +332,12 @@ I nomi sono inglesi in tutte le lingue. I ruoli tra parentesi quadre sono propos
 | Nome | Chi è | Dove si trova |
 |---|---|---|
 | **Marc** | Il protagonista: un ragazzo che si trasferisce in città per cercare lavoro | — |
-| **Danny Ortega** | L'amico di Marc in città. Gli procura il primo lavoretto: ritirare il pacco. [Sincero o coinvolto? da decidere] | Bar Centrale |
+| **Danny Ortega** | L'amico di Marc in città. Gli procura il primo lavoretto: ritirare il pacco. **È coinvolto** (sa più di quanto dice) | Bar Centrale |
 | **Rosie** | La barista del Bar Centrale. Sa tutto di tutti e dà consigli e piccoli lavori | Bar Centrale |
 | **Mr. Hale** | Il misterioso mittente del pacco. Non si fa mai vedere: solo telefonate e messaggi | sconosciuto |
 | **Sergeant Diaz** | Il sergente al bancone della stazione di polizia. Severo ma onesto | Stazione di polizia |
 | **Vince Moreau** | Il proprietario del Moonlight Club nel deserto. [Possibile legame con chi vuole il pacco] | Moonlight Club (deserto) |
-| **Big Lou** | Il capo della banda che tende l'agguato e vuole catturare Marc. [Da confermare] | città, poi deserto |
+| **Big Lou** | Il capo della banda che tende l'agguato e vuole catturare Marc (confermato) | città, poi deserto |
 | **Ivy** | Una ragazza che aiuta Marc durante la fuga o più avanti. [Possibile alleata] | da definire |
 | **Old Gus** | Il vecchio della baita in montagna. Conosce segreti sul passato del pacco | Isola di montagna |
 | **Nora** | La fruttivendola dove andava consegnato il pacco | Fruttivendolo |

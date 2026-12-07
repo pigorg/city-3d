@@ -1,0 +1,20 @@
+keys,it,en
+ui.money,€ %s,$%s
+ui.loading,Costruzione della città…,Building the city…
+ui.hint.move,WASD per muoverti · Shift o Ctrl per correre · mouse per guardarti intorno,WASD to move · Shift or Ctrl to run · mouse to look around
+ui.hint.car,E per salire o scendere dall'auto · Spazio freno a mano,E to get in or out of a car · Space for handbrake
+ui.hint.interact,E — %s,E — %s
+ui.clock.night,NOTTE,NIGHT
+ui.clock.day,GIORNO,DAY
+ch1.title,Capitolo 1 — Il pacco,Chapter 1 — The Package
+ch1.obj.goto_bar,Scendi in strada e raggiungi il Bar Centrale,Get down to the street and reach the Central Bar
+ch1.obj.talk_danny,Parla con Danny,Talk to Danny
+ch1.obj.goto_alley,Vai al vicolo dietro l'hotel,Go to the alley behind the hotel
+ch1.obj.pickup,Ritira il pacco,Pick up the package
+ch1.obj.get_car,Sali su un'auto e scappa!,Get in a car and escape!
+ch1.obj.lose_them,Semina gli inseguitori,Lose your pursuers
+ch1.obj.back_bar,Torna al Bar Centrale,Go back to the Central Bar
+ui.jail.paid,Rilasciato: pagati € 1.000,"Released: paid $1,000"
+ui.jail.debt,Rilasciato — debito: € −1.000,"Released — debt: $−1,000"
+ui.hospital.paid,Dimesso: pagati € 1.000,"Discharged: paid $1,000"
+ui.hospital.debt,Dimesso — debito: € −1.000,"Discharged — debt: $−1,000"

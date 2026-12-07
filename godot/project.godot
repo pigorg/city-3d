@@ -1,0 +1,43 @@
+; Mini City — progetto Godot (stile voxel definito)
+config_version=5
+
+[application]
+
+config/name="Mini City"
+config/description="Capitolo 1 — Il pacco"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7", "Mobile")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[importer_defaults]
+
+scene={
+"meshes/create_shadow_meshes": false,
+"meshes/ensure_tangents": false,
+"meshes/generate_lods": false,
+"meshes/light_baking": 0
+}
+
+[internationalization]
+
+locale/translations=PackedStringArray("res://i18n/strings.it.translation", "res://i18n/strings.en.translation")
+locale/fallback="en"
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
+common/physics_ticks_per_second=60
+
+[rendering]
+
+renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
+anti_aliasing/quality/msaa_3d=1
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1

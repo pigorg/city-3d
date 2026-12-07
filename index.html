@@ -6839,89 +6839,25 @@ $('modeFree').onclick = () => setMode('free');
 addEventListener('resize', () => { gameCam.aspect = innerWidth / innerHeight; gameCam.updateProjectionMatrix(); fitMapCam(); fitInteriorCam(); });
 fitMapCam();
 
-/* =====================================================================
-   TEXTURE DELLA CARTELLA textures/  (foto rese ripetibili e trasformate in "dettaglio" che moltiplica il colore)
-   ===================================================================== */
-// wrap: 'blend' = bordi sfumati per ripeterla senza giunture, 'mirror' = ripetizione a specchio, 'none' = già ripetibile
-// k = contrasto del dettaglio, scale = metri per ripetizione, bump = rilievo, mix = quanto avvicinare il colore dei materiali a quello della foto
+/* ---------- a quale texture disegnata appartiene ogni materiale (le foto della vecchia cartella textures/ sono state eliminate) ---------- */
 const USER_TEX = [
-  { key: 'asphalt', file: 'asfalto.avif', wrap: 'blend', k: 1.0, scale: 5.5, bump: 0.9, mix: 0.5, mats: () => [M.asphalt, DM.roadD] },
-  { key: 'pavers', file: 'marciapiede.jpg', wrap: 'none', k: 0.9, scale: 2.2, bump: 1.6, mix: 0.3, mats: () => [M.pave, M.pave2] },
-  { key: 'grass', file: 'erba-giardini.png', wrap: 'blend', k: 0.85, scale: 3.2, bump: 0.8, mix: 0.45, mats: () => [M.grass, M.grassLand] },
-  { key: 'desert', file: 'deserto.avif', wrap: 'blend', k: 1.0, scale: 7, bump: 1.4, mix: 0.3, fb: 'sand', mats: () => [DM.sand, DM.dirt, DM.dirtDark, DM.sandSide] },
-  { key: 'rock', file: 'rocce-deserto.png', wrap: 'blend', k: 0.9, scale: 4, bump: 1.6, mix: 0.2, fb: 'mud', mats: () => [DM.hill, DM.hill2, DM.rock, DM.rock2, DM.rock3] },
-  { key: 'brick', file: 'abitazione-di-mattoni.png', wrap: 'mirror', k: 0.8, scale: 2.6, bump: 1.8 },
-  { key: 'stone', file: 'muri-abitazione-2.png', wrap: 'mirror', k: 0.85, scale: 2.4, bump: 1.8 },
-  { key: 'plaster', file: 'muri-estreni-uffici-1.png', wrap: 'blend', k: 0.45, scale: 3.2, bump: 0.7 },
-  { key: 'concrete', file: 'texture-cemento.png', wrap: 'blend', k: 0.9, scale: 4, bump: 0.7 },
-  { key: 'yellowWall', file: 'muri-case-gialle.png', wrap: 'blend', k: 0.7, scale: 2.2, bump: 1.4, fb: 'plaster' },
-  { key: 'woodPlank', file: 'legno-palizzata.jpg', wrap: 'mirror', k: 0.75, scale: 1.8, bump: 1.2, fb: 'wood', mats: () => [M.plank, M.plankDark, M.wood, M.deck] },
-  { key: 'glassWin', file: 'vetri.avif', wrap: 'mirror', k: 1.6, scale: 2.2, fb: 'plaster' },
-  { key: 'glassFacade', file: 'vetro-ufficio-esterno.png', wrap: 'mirror', k: 0.9, scale: 3, fb: 'plaster' },
+  { key: 'asphalt', wrap: 'blend', k: 1.0, scale: 5.5, bump: 0.9, mix: 0.5, mats: () => [M.asphalt, DM.roadD] },
+  { key: 'pavers', wrap: 'none', k: 0.9, scale: 2.2, bump: 1.6, mix: 0.3, mats: () => [M.pave, M.pave2] },
+  { key: 'grass', wrap: 'blend', k: 0.85, scale: 3.2, bump: 0.8, mix: 0.45, mats: () => [M.grass, M.grassLand] },
+  { key: 'desert', wrap: 'blend', k: 1.0, scale: 7, bump: 1.4, mix: 0.3, fb: 'sand', mats: () => [DM.sand, DM.dirt, DM.dirtDark, DM.sandSide] },
+  { key: 'rock', wrap: 'blend', k: 0.9, scale: 4, bump: 1.6, mix: 0.2, fb: 'mud', mats: () => [DM.hill, DM.hill2, DM.rock, DM.rock2, DM.rock3] },
+  { key: 'brick', wrap: 'mirror', k: 0.8, scale: 2.6, bump: 1.8 },
+  { key: 'stone', wrap: 'mirror', k: 0.85, scale: 2.4, bump: 1.8 },
+  { key: 'plaster', wrap: 'blend', k: 0.45, scale: 3.2, bump: 0.7 },
+  { key: 'concrete', wrap: 'blend', k: 0.9, scale: 4, bump: 0.7 },
+  { key: 'yellowWall', wrap: 'blend', k: 0.7, scale: 2.2, bump: 1.4, fb: 'plaster' },
+  { key: 'woodPlank', wrap: 'mirror', k: 0.75, scale: 1.8, bump: 1.2, fb: 'wood', mats: () => [M.plank, M.plankDark, M.wood, M.deck] },
+  { key: 'glassWin', wrap: 'mirror', k: 1.6, scale: 2.2, fb: 'plaster' },
+  { key: 'glassFacade', wrap: 'mirror', k: 0.9, scale: 3, fb: 'plaster' },
 ];
-// muri-abitazione-1.png e muri-estreni-uffici-2.png non sono usate: sono anteprime con filigrana (marchio del sito d'immagini)
 for (const u of USER_TEX) if (u.mats) for (const m of u.mats()) m.userData.tex = u.key;
 M.glass.userData.tex = 'glassWin';
-let CAR_GLASS_TEX = null;
-function userTexCanvas(img, wrap, k, N = 512) {
-  const W = img.naturalWidth, H = img.naturalHeight, s = Math.min(W, H);
-  const c = document.createElement('canvas'); c.width = c.height = N;
-  const g = c.getContext('2d', { willReadFrequently: true });
-  g.drawImage(img, (W - s) / 2, (H - s) / 2, s, s, 0, 0, N, N);
-  const d = g.getImageData(0, 0, N, N), a = d.data;
-  if (wrap === 'blend') {                                   // due passate (orizzontale e verticale) con la copia spostata di mezza immagine
-    const w = new Float32Array(N);
-    for (let i = 0; i < N; i++) { const t = Math.min(1, Math.max(0, (Math.abs(i + 0.5 - N / 2) / (N / 2) - 0.4) / 0.6)); w[i] = t * t * (3 - 2 * t); }
-    for (const horiz of [true, false]) {
-      const src = new Uint8ClampedArray(a), Hh = N / 2;
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-        const wt = horiz ? w[x] : w[y]; if (wt <= 0) continue;
-        const i = (y * N + x) * 4, j = horiz ? (y * N + (x + Hh) % N) * 4 : (((y + Hh) % N) * N + x) * 4;
-        a[i] = src[i] * (1 - wt) + src[j] * wt; a[i + 1] = src[i + 1] * (1 - wt) + src[j + 1] * wt; a[i + 2] = src[i + 2] * (1 - wt) + src[j + 2] * wt;
-      }
-    }
-  }
-  let mr = 0, mg = 0, mb = 0; const n = N * N;
-  for (let i = 0; i < n * 4; i += 4) { mr += a[i]; mg += a[i + 1]; mb += a[i + 2]; }
-  mr = mr / n || 1; mg = mg / n || 1; mb = mb / n || 1;
-  for (let i = 0; i < n * 4; i += 4) {                      // dettaglio attorno a 0.92 (il colore lo dà il materiale)
-    a[i] = 235 * (1 + (a[i] / mr - 1) * k); a[i + 1] = 235 * (1 + (a[i + 1] / mg - 1) * k); a[i + 2] = 235 * (1 + (a[i + 2] / mb - 1) * k); a[i + 3] = 255;
-  }
-  g.putImageData(d, 0, 0);
-  return { canvas: c, mean: [mr / 255, mg / 255, mb / 255] };
-}
-function applyUserTex(u, img) {
-  let t;
-  if (img) {
-    const { canvas, mean } = userTexCanvas(img, u.wrap, u.k);
-    t = new THREE.CanvasTexture(canvas);
-    t.wrapS = t.wrapT = u.wrap === 'mirror' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
-    t.colorSpace = THREE.NoColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    if (u.mats && u.mix) { const mc = new THREE.Color().setRGB(mean[0], mean[1], mean[2], THREE.SRGBColorSpace); for (const m of u.mats()) m.color.lerp(mc, u.mix); }
-  } else t = TEXTURES[u.fb || u.key];
-  if (!t) return;
-  TEXTURES[u.key] = t; TEX_SCALE[u.key] = u.scale;
-  const m = TEX_MATS[u.key] || (TEX_MATS[u.key] = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: TOON_GRAD }));
-  m.map = t;
-  if (img && u.bump) { m.bumpMap = t; m.bumpScale = u.bump; }
-  m.needsUpdate = true;
-}
-async function loadUserTextures() {
-  const load = f => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => { console.warn('Texture non trovata: textures/' + f); res(null); }; i.src = 'textures/' + f; });
-  const files = [...new Set(USER_TEX.map(u => u.file)), 'vetri-auto.avif'], imgs = {};
-  await Promise.all(files.map(async f => { imgs[f] = await load(f); }));
-  for (const u of USER_TEX) applyUserTex(u, imgs[u.file]);
-  for (const k of Object.keys(TEXTURES)) if (TEXTURES[k].isTexture) TEXTURES[k].anisotropy = renderer.capabilities.getMaxAnisotropy();
-  const ci = imgs['vetri-auto.avif'];                        // cristalli delle auto: riflesso della foto
-  if (ci) {
-    CAR_GLASS_TEX = new THREE.Texture(ci); CAR_GLASS_TEX.colorSpace = THREE.SRGBColorSpace; CAR_GLASS_TEX.needsUpdate = true;
-    for (const m of [mat('#22303f', { roughness: 0.05, metalness: 0.6 }), mat('#1d2733', { roughness: 0.06, metalness: 0.55 })]) {
-      m.map = CAR_GLASS_TEX; m.color.set('#5f7d99'); m.metalness = 0.35; m.roughness = 0.08; m.needsUpdate = true;
-    }
-  }
-}
 
-/* ---------- texture disegnate a mano per lo stile cartone (in scala di grigi: il colore lo danno i materiali) ---------- */
 function cartoonTex(draw, N = 256) {
   const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d'); g.fillStyle = '#ededed'; g.fillRect(0, 0, N, N); draw(g, N);
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; return t;

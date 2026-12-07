@@ -1,2 +1,6 @@
 # modelli 3D originali: troppo pesanti per GitHub (e non usati dal gioco)
 modelli auto 3d/
+
+# Godot: cache dell editor e modelli generati da tools/vox (si rigenerano con: node tools/vox/city.mjs)
+godot/.godot/
+godot/assets/
