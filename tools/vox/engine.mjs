@@ -95,18 +95,19 @@ export function meshVox(vox, S, opts = {}) {
 }
 
 /* Versione a cubetti doppi per la distanza (LOD): ogni blocco 2×2×2 diventa un cubetto col colore più frequente */
-export function downsample(vox, f = 2) {
+export function downsample(vox, f = 2) {                                  // cubetti 2× più grandi: colore MEDIO del gruppo (niente puntinato da lontano)
   if (f > 2) return downsample(downsample(vox, 2), f / 2);
   const acc = new Map(), out = new Vox();
   for (const [k, val] of vox.m) {
     const z = k % 4096 - 2048, y = Math.floor(k / 4096) % 4096 - 2048, x = Math.floor(k / 16777216) - 2048;
     const kk = K(Math.floor(x / 2), Math.floor(y / 2), Math.floor(z / 2));
-    let a = acc.get(kk); if (!a) { a = new Map(); acc.set(kk, a); } a.set(val, (a.get(val) || 0) + 1);
+    let a = acc.get(kk); if (!a) { a = [0, 0, 0, 0, 0, 0]; acc.set(kk, a); }
+    if (val >= 0x1000000) { a[4]++; a[5] = val; } else { a[0] += (val >> 16) & 255; a[1] += (val >> 8) & 255; a[2] += val & 255; a[3]++; }
   }
+  const q = c => Math.min(255, Math.round(c / 6) * 6);
   for (const [kk, a] of acc) {
-    let n = 0, best = 0, bc = 0, glowN = 0, glowC = 0; for (const [c, cnt] of a) { n += cnt; if (cnt > bc) { bc = cnt; best = c; } if (c >= 0x1000000) { glowN += cnt; glowC = c; } }
-    if (n < 1) continue;
-    out.m.set(kk, glowN >= 2 ? glowC : best);
+    if (a[4] >= 2 || a[3] === 0) { out.m.set(kk, a[5]); continue; }
+    out.m.set(kk, (q(a[0] / a[3]) << 16) | (q(a[1] / a[3]) << 8) | q(a[2] / a[3]));
   }
   return out;
 }

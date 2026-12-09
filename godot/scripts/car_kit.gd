@@ -15,7 +15,7 @@ static func wheel_visual(main: Node, kind := "wheel") -> Node3D:
 	var root := Node3D.new()
 	var inner := Node3D.new(); inner.rotation.y = PI / 2; root.add_child(inner)     # asse della ruota lungo X
 	var w: Node3D = main.load_lod("res://assets/models/%s.glb" % kind, 18.0)
-	w.position = Vector3(-0.5 * S, -0.5 * S, -3.5 * S); inner.add_child(w)
+	w.position = Vector3(-0.5 * S, -0.5 * S, -4.0 * S); inner.add_child(w)
 	return root
 
 ## posizioni dei centri ruota: [ant. sx, ant. dx, post. sx, post. dx]

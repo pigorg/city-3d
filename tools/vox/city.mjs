@@ -145,7 +145,15 @@ put(MD.dumpster(0x3f7a4a), MD.SP, -14.0, G, 16.2, 0); put(MD.dumpster(0x2f5d8a),
 mark('alley_courier', -10.5, G, 17.6, 0); mark('alley_pickup', -10.5, G, 16.6, Math.PI); mark('alley_exit_east', -5.6, G, 17.0, Math.PI / 2);
 lamp(-11.0, 3.2, 15.4, '#ffb070', 0.7, 6);                                                       // unica luce fioca nel vicolo
 for (let i = 0; i < 3; i++) rowHouse(i + 1, -27.6 + i * 8.8, 29.6, 0);
-for (const [x, z, r] of [[-33, 10, 11], [-27, 22, 10], [-35, 21, 12], [-21, 21.5, 8], [-24, 9.5, 7]]) put(MD.tree(r * 2 * 0.55 | 0, 20 + r), MD.SB, x, G, z, 0, { lod: true, col: [[-0.2, 0, -0.2, 0.2, 3, 0.2]] });
+/** alberi in stile pixel-art: 'palm', 'green', 'red', 'pink' (chioma tonda) o 'bush' */
+function plantTree(kind, x, z, seed, y = G) {
+  const v = kind === 'palm' ? MD.palm({ h: 96 + (seed % 4) * 12, seed }) : kind === 'bush' ? MD.bush({ r: 8 + (seed % 5), seed, berry: [0xe03a3a, 0xf08ac0, null][seed % 3] })
+    : MD.bigTree({ kind, r: 24 + (seed % 4) * 3, h: 36 + (seed % 5) * 3, seed });
+  const res = put(v, MD.SB, x, y, z, 0, { lod: true, col: 'none', noise: false });
+  if (kind !== 'bush') colliders.push({ x: x + res.ox, y: y + 1.5, z: z + res.oz, sx: 0.45, sy: 3, sz: 0.45 });
+}
+for (const [k, [x, z, kind]] of [[-33, 10, 'green'], [-27, 22, 'red'], [-35, 21, 'palm'], [-21, 21.5, 'palm'], [-24, 9.5, 'green'], [-36, 15, 'palm'], [-19, 13, 'red']].entries()) plantTree(kind, x, z, k + 3);
+for (const [k, [x, z]] of [[-30, 12], [-22, 18], [-34, 18.5], [-25, 20], [-20, 10], [-31, 23]].entries()) plantTree('bush', x, z, k);
 put(MD.bench(), MD.SB, -25, G, 14.5, 0); put(MD.bench(), MD.SB, -31, G, 16, Math.PI / 2);
 { const v = new Vox(); for (let x = -28; x <= 28; x++) for (let z = -28; z <= 28; z++) { const d = Math.hypot(x, z); if (d <= 28) { v.set(x, 0, z, tint(COL.concrete, 0.9 + hash(x, 0, z) * 0.15)); if (d > 25) v.box(x, 1, z, x + 1, 7, z + 1, tint(COL.concrete, 0.92 + hash(x, 3, z) * 0.12)); else v.set(x, 1 + (hash(x, 1, z) < 0.3 ? 1 : 0), z, hash(x, 2, z) < 0.5 ? 0x5ec8f0 : 0x8adcf7, true); } }
   for (let x = -5; x <= 5; x++) for (let z = -5; z <= 5; z++) if (Math.hypot(x, z) < 5) v.box(x, 1, z, x + 1, 12, z + 1, COL.concrete);
@@ -241,7 +249,7 @@ for (const [cx, cz] of [[0, 0], [-44, 0], [44, 0], [0, -40], [0, 40]]) for (cons
   const v = new Vox(); v.box(0, 0, 0, 2, 52, 2, 0x4a4d55); v.box(-2, 52, -1, 4, 68, 2, COL.dark); for (let y = 54; y < 68; y += 2) v.box(-3, y, -1, -2, y + 1, 2, 0x22232a);
   put(v, 0.0625, x, G, z, r, { up: 2, col: [[-0.06, 0, -0.06, 0.06, 4, 0.06]] }); tls.push({ x, z, rot: r, axis: Math.abs(Math.sin(r)) > 0.5 ? 'z' : 'x' });
 }
-for (const [x, z] of [[-24, -7.1], [-13, -7.1], [19, -7.1], [-21, 7.1], [17, 7.1], [-30, -32.9], [30, 32.9]]) { put(MD.planter(), MD.SB, x, G, z); put(MD.tree(7, 14), MD.SB, x, G + 0.69, z, 0, { lod: true, col: 'none' }); }
+for (const [x, z] of [[-24, -7.1], [-13, -7.1], [19, -7.1], [-21, 7.1], [17, 7.1], [-30, -32.9], [30, 32.9]]) { put(MD.planter(), MD.SB, x, G, z); if ((x + z) % 2) plantTree('palm', x, z, (x * 7 + z) & 15, G + 0.69); else put(MD.bush({ r: 9, seed: x & 7, berry: 0xf08ac0 }), MD.SB, x, G + 0.69, z, 0, { lod: true, col: 'none', noise: false }); }
 { const v = new Vox(); v.box(0, 0, 0, 6, 12, 6, 0xd83a2e); v.box(-2, 6, 2, 8, 8, 4, 0xd83a2e); v.box(1, 12, 1, 5, 14, 5, 0xe8524a); for (const [x, z] of [[7, 6.5], [-7, -6.6], [-30, 6.4]]) put(v, 0.0625, x, G, z, 0, { up: 2 }); }
 for (const [x, z] of [[-4, -6.3], [27, 6.4], [-36, -6.3], [6.4, 30]]) props.push({ kind: 'bin', x, z });
 
@@ -261,7 +269,7 @@ for (const [x, z] of [[-4, -6.3], [27, 6.4], [-36, -6.3], [6.4, 30]]) props.push
 
 /* ---------- sfondo: alberi oltre l'anello ---------- */
 { const spots = []; for (let z = -42; z <= 42; z += 7) spots.push([-52, z]); for (let x = -48; x <= 44; x += 7) { spots.push([x, -48]); spots.push([x, 48]); }
-  for (const [k, [x, z]] of spots.entries()) { if (isRoad(x, z) || isWalk(x, z) || x > 45) continue; put(MD.tree(8 + (k % 4), 18 + (k % 5)), MD.SB, x, G, z, 0, { lod: true, col: [[-0.2, 0, -0.2, 0.2, 3, 0.2]] }); } }
+  for (const [k, [x, z]] of spots.entries()) { if (isRoad(x, z) || isWalk(x, z) || x > 45) continue; plantTree(['palm', 'green', 'palm', 'red', 'green', 'palm', 'pink'][k % 7], x, z, k); if (k % 2) plantTree('bush', x + 2.5, z + 1.5, k); } }
 
 /* ============================== ESPORTAZIONE ============================== */
 const CH = 16, chunks = new Map();
@@ -294,15 +302,17 @@ const LOOKS = {
   rosie: { shirt: 0xc8463a, pants: 0x2b2b30, hair: 0x9c5a2a, long: true },
   courier: { shirt: 0x26262c, pants: 0x1b1c20, hood: 0x26262c, hair: 0x16151a, shoes: 0x2b2b30 },
   thug: { shirt: 0x111114, jacket: 0x111114, pants: 0x1b1c20, hair: 0x16151a, cap: 0x26262c, beard: 0x2e221b, skin: 0xa66d4b, shoes: 0x1b1c20 },
-  cop: { shirt: 0x1e2a47, pants: 0x1e2a47, hair: 0x2e221b, cap: 0x1e2a47, shoes: 0x1b1c20 },
+  cop: { shirt: 0x34508c, pants: 0x26365e, hair: 0x2e221b, cap: 0x26365e, shoes: 0x1b1c20, skin: 0xeab894, badge: true },   // come il disegno: camicia blu, berretto e pantaloni blu scuro
   walker1: { shirt: 0x4fbfa8, pants: 0x3f5f8f, cap: 0x2f6fd6 }, walker2: { shirt: 0xf4c542, pants: 0x2f3440, long: true, hair: 0x9c5a2a },
   walker3: { shirt: 0xffffff, jacket: 0x3b3e45, pants: 0x34373d, hair: 0x16151a }, walker4: { shirt: 0xb58be0, pants: 0x8a6a4a, skin: 0xa66d4b, hair: 0x16151a },
 };
 for (const [n, o] of Object.entries(LOOKS)) { const p = MD.person(o); exportModel(`person_${n}_body`, p.body, MD.SP, { lod: true }); exportModel(`person_${n}_leg`, p.leg, MD.SP, { lod: true }); exportModel(`person_${n}_arm`, p.arm, MD.SP, { lod: true }); }
-const CARS = { sedan_red: [0xe2493f, {}], sedan_teal: [0x6fd3b8, {}], sport_red: [0xe2493f, { sport: true }], taxi: [0xf2c230, { taxi: true }], police: [0xf4f4f6, { police: true }], suv_black: [0x1b1c20, { suv: true, tinted: true }], sedan_white: [0xf5f5f5, {}], sedan_dark: [0x2b2c31, {}] };
+const CARS = { sedan_red: [0xe8302a, {}], sedan_teal: [0x22c6a6, {}], sport_red: [0xff7a12, { sport: true }], taxi: [0xffc21a, { taxi: true }], police: [0xf4f4f6, { police: true }], suv_black: [0x2a2d38, { suv: true }], sedan_white: [0xf2eee4, {}], sedan_dark: [0x2f62d8, {}] };
+const TRUCKS = { van_white: [0xf0ebdd, { type: 'van' }], pickup_cream: [0xf2e8cc, { type: 'pickup' }], jeep_red: [0xc8402a, { type: 'jeep' }], police_van: [0x1e2028, { type: 'van', police: true }] };
 const carMeta = {};
-for (const [n, [c, o]] of Object.entries(CARS)) { const cm = MD.car(c, o); exportModel(`car_${n}`, cm.v, MD.SP, { lod: true }); carMeta[n] = { L: cm.L * MD.SP, W: cm.W * MD.SP, wheelX: cm.wheelX.map(x => x * MD.SP), R: cm.R * MD.SP, roofY: cm.roofY, wheel: cm.R > 11 ? 'wheel_big' : 'wheel' }; }
-exportModel('wheel', MD.wheel(11), MD.SP, { lod: true }); exportModel('wheel_big', MD.wheel(12), MD.SP, { lod: true });
+for (const [n, [c, o]] of [...Object.entries(CARS), ...Object.entries(TRUCKS)]) { const cm = o.type ? MD.truck(c, o) : MD.car(c, o); exportModel(`car_${n}`, cm.v, MD.SP, { lod: true, noise: false }); carMeta[n] = { L: cm.L * MD.SP, W: cm.W * MD.SP, wheelX: cm.wheelX.map(x => x * MD.SP), R: cm.R * MD.SP, roofY: cm.roofY, wheel: cm.R > 11 ? 'wheel_big' : 'wheel' }; }
+for (const [n, c, t] of [['seaplane_A', 0xf4f4f0, 0xe8302a], ['seaplane_B', 0xf2e05a, 0x2f5f9e], ['seaplane_C', 0x8fd0e8, 0xf28a2a]]) exportModel(n, MD.seaplane(c, t), MD.SB, { lod: true, noise: false });
+exportModel('wheel', MD.wheel(11), MD.SP, { lod: true, noise: false }); exportModel('wheel_big', MD.wheel(12), MD.SP, { lod: true, noise: false });
 for (let i = 0; i < 3; i++) { const t = MD.trainCar(i === 2, i); exportModel(`train_car_${i}`, t.v, MD.SP, { inside: t.inside }); }
 { const v = new Vox(); v.box(0, 0, 0, 7, 5, 5, (x, y, z) => tint(0xb5834a, 0.9 + hash(x, y, z) * 0.15)); v.box(3, 0, 0, 4, 5, 5, 0xe8dcb0); v.box(0, 4, 2, 7, 5, 3, 0xe8dcb0); exportModel('package', upsample(v, 2), MD.SP); }
 { const v = new Vox(); v.box(0, 0, 0, 6, 14, 6, 0x3f9a4a); v.box(-1, 14, -1, 7, 15, 7, 0x2f7a3a); exportModel('bin', upsample(v, 2), MD.SP); }

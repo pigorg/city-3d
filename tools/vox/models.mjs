@@ -224,6 +224,8 @@ export function person(o) {
   if (o.hood) { for (let x = 2; x < 22; x++) for (let z = -4; z < 14; z++) for (let y = 42; y < 44; y++) body.set(x, y, z, o.hood);
     for (let y = 22; y < 44; y++) for (let z = -4; z < 12; z++) { body.set(2, y, z, tint(o.hood, 0.9)); body.set(21, y, z, tint(o.hood, 0.9)); }
     for (let x = 2; x < 22; x++) for (let y = 22; y < 44; y++) body.set(x, y, -4, tint(o.hood, 0.85)); for (let x = 2; x < 22; x++) body.set(x, 41, 14, tint(o.hood, 0.75)); }
+  if (o.badge) { for (let x = 15; x < 18; x++) for (let y = 12; y < 15; y++) body.set(x, y, 12, x === 16 && y === 13 ? 0xfff0a0 : 0xd8b03a);   // distintivo sul petto
+    if (o.cap) for (let x = 10; x < 14; x++) for (let y = 42; y < 44; y++) body.set(x, y, 14, 0xd8b03a); }
   const arm = new Vox();                                                                     // braccio (perno alla spalla)
   for (let x = 0; x < 2; x++) for (let y = -2; y < 20; y++) for (let z = 2; z < 10; z++) {
     const sleeve = o.jacket ?? shirt, c = y < 0 ? tint(skin, 0.95) : y < 8 ? skin : y === 8 ? tint(sleeve, 0.78) : tint(sleeve, z < 4 ? 0.9 : 1);
@@ -239,77 +241,145 @@ export function person(o) {
 }
 
 /* ---------- veicoli (cubetti da 3,125 cm), muso verso +x, ruote a parte ---------- */
-export function car(bodyC, o = {}) {
-  const v = new Vox(), L = o.L ?? (o.suv ? 148 : 136), W = o.W ?? (o.suv ? 60 : 56), R = o.suv ? 12 : 11, glass = o.tinted ? 0x111318 : 0x1d2b40;
-  const sill = o.suv ? 10 : 7, hood = o.sport ? 24 : o.suv ? 36 : 29, roof = o.sport ? 40 : o.suv ? 58 : 47;
+export function car(bodyC, o = {}) {                                                            // auto in stile "arcade": forme pulite, colori pieni, pochi dettagli grandi
+  const v = new Vox(), L = o.L ?? (o.suv ? 148 : 136), W = o.W ?? (o.suv ? 60 : 56), R = o.suv ? 12 : 11, glass = 0x1c2236, shine = 0x4a5a80;
+  const sill = o.suv ? 10 : 7, hood = o.sport ? 23 : o.suv ? 36 : 28, roof = o.sport ? 39 : o.suv ? 58 : 47;
   const wx = [Math.round(L * 0.18), Math.round(L * 0.8)];
-  const t0 = L * (o.suv ? 0.03 : o.sport ? 0.14 : 0.18), t1 = L * (o.suv ? 0.08 : o.sport ? 0.32 : 0.3), t2 = L * (o.sport ? 0.52 : 0.58), t3 = L * (o.sport ? 0.68 : o.suv ? 0.66 : 0.69);
-  const beltAt = x => { let h = x > t3 ? hood - Math.round(((x - t3) / (L - t3)) * 3) : hood + (o.sport ? 0 : 1); if (x < t0) h = hood + (o.sport ? 2 : 0);
-    const nose = L - 1 - x, tail = x; if (nose < 4) h -= 4 - nose; if (tail < 3) h -= 3 - tail; return h; };
+  const t0 = L * (o.suv ? 0.05 : o.sport ? 0.12 : 0.17), t1 = L * (o.suv ? 0.12 : o.sport ? 0.36 : 0.32), t2 = L * (o.sport ? 0.5 : o.suv ? 0.6 : 0.56), t3 = L * (o.sport ? 0.72 : o.suv ? 0.68 : 0.7);
+  const dark = tint(bodyC, 0.55), bump = 0x2a2b33;
+  const beltAt = x => { let h = x > t3 ? hood - Math.round(((x - t3) / (L - t3)) * (o.sport ? 6 : 3)) : hood + (o.sport ? 0 : 1); if (x < t0) h = hood + (o.sport ? 3 : 0);
+    const nose = L - 1 - x, tail = x; if (nose < 5) h -= 5 - nose; if (tail < 3) h -= 3 - tail; return h; };
   const roofAt = x => x < t0 || x > t3 ? 0 : x < t1 ? beltAt(x) + Math.round((roof - beltAt(x)) * (x - t0) / (t1 - t0)) : x <= t2 ? roof : roof - Math.round((roof - beltAt(x)) * (x - t2) / (t3 - t2));
-  const inPlan = (x, z) => { const cx = Math.min(x, L - 1 - x), cz = Math.min(z, W - 1 - z); return !(cx < 4 && cz < 4 && cx + cz < 4); };
-  const arch = (x, y) => wx.some(c => Math.hypot(x - c, y - R) < R + 2.2);
-  const liner = (x, y) => wx.some(c => { const d = Math.hypot(x - c, y - R); return d >= R + 2.2 && d < R + 4; });
-  const doorSeams = o.suv ? [L * 0.12, L * 0.38, L * 0.62] : o.sport ? [L * 0.3, L * 0.62] : [L * 0.27, L * 0.45, L * 0.66];
+  const inPlan = (x, z) => { const cx = Math.min(x, L - 1 - x), cz = Math.min(z, W - 1 - z); return !(cx < 5 && cz < 5 && cx + cz < 6); };
+  const arch = (x, y) => wx.some(c => Math.hypot(x - c, y - R) < R + 2.5);
+  const panel = x => o.police && (x < t0 + 2 || x > t3 - 2) ? 0x1e2028 : bodyC;               // polizia: cofano e baule neri, fianchi bianchi
   for (let x = 0; x < L; x++) {
     const bt = beltAt(x), rt = roofAt(x);
     for (let z = 0; z < W; z++) { if (!inPlan(x, z)) continue;
       for (let y = sill; y < bt; y++) {
-        if (arch(x, y) && y < bt - 3) continue;
-        const side = z === 0 || z === W - 1;
-        let c = bodyC;
-        if (liner(x, y) && y < bt - 3) c = 0x16171a;
-        else if (y < sill + 3) c = tint(bodyC, 0.62);                                         // sottoporta scuro
-        else if (side && doorSeams.some(s => Math.abs(x - Math.round(s)) < 0.5) && y > sill + 2) c = tint(bodyC, 0.6);
-        else if (side && y === bt - 1) c = 0xc0c4cc;                                           // filetto cromato
-        else if (side && y > sill + 8 && y < sill + 11 && !o.police) c = tint(bodyC, 0.9);      // nervatura laterale
-        if (o.police && side && y > sill + 5 && y < sill + 11) c = 0x2453b0;
+        if (arch(x, y) && y < bt - 4) continue;
+        let c = panel(x);
+        if (y < sill + 3) c = bump;                                                              // fascia bassa scura
+        if (o.police && (z === 0 || z === W - 1) && y > sill + 6 && y < sill + 10) c = 0x2a5ad8;  // striscia blu
+        if (o.taxi && (z === 0 || z === W - 1) && y > sill + 7 && y < sill + 11) c = ((x >> 2) + (y > sill + 8 ? 1 : 0)) % 2 ? 0x1e2028 : 0xfff3c0;   // scacchi
         v.set(x, y, z, c);
       }
-      // abitacolo: vetri sul guscio esterno, montanti, tetto
-      if (rt) for (let y = bt; y < rt; y++) {
-        const k = Math.floor((y - bt) / 6), z0 = 3 + k, z1 = W - 4 - k; if (z < z0 || z > z1) continue;
-        const outer = z === z0 || z === z1 || y === rt - 1 || x === Math.ceil(t0) || x === Math.floor(t3) || roofAt(x + 1) < y + 1 || roofAt(x - 1) < y + 1;
-        const pillar = (x > t2 - 1 && x < t2 + 3) || (x > (t1 + t2) / 2 - 1.5 && x < (t1 + t2) / 2 + 1.5 && !o.sport) || (x > t1 - 2 && x < t1 + 2);
-        const roofTop = y >= roof - 1 && x >= t1 && x <= t2;
-        v.set(x, y, z, !outer ? 0x15161a : roofTop || (pillar && (z === z0 || z === z1)) ? (pillar && !roofTop ? 0x1b1c20 : bodyC) : ((x + y) % 14 < 2 ? 0x3a5478 : glass));
+      if (rt) for (let y = bt; y < rt; y++) {                                                    // abitacolo: un blocco di vetro scuro con tetto colorato
+        const k = Math.floor((y - bt) / 5), z0 = 3 + k, z1 = W - 4 - k; if (z < z0 || z > z1) continue;
+        const top = y >= roof - 2 && x >= t1 - 1 && x <= t2 + 1;
+        const pillar = (x >= t2 - 1 && x <= t2 + 2) && (z === z0 || z === z1);
+        const streak = (x - y * 0.7 + 400) % 22 < 3;                                            // un riflesso obliquo sui vetri
+        v.set(x, y, z, top || pillar ? (o.police ? 0xf4f4f6 : bodyC) : streak ? shine : glass);
       }
     }
   }
   const mid = W / 2;
-  // frontale: griglia, fari, targa, paraurti
-  for (let z = 2; z < W - 2; z++) for (let y = sill; y < sill + 7; y++) v.set(L - 1, y, z, y === sill + 3 ? 0x8d929c : 0x2b2c31);
-  for (let z = 14; z < W - 14; z++) for (let y = sill + 8; y < hood - 4; y++) v.set(L - 1, y, z, z === 14 || z === W - 15 || y === sill + 8 || y === hood - 5 ? 0xc0c4cc : (y % 2 ? 0x1b1c20 : 0x3a3d44));
-  for (const zs of [4, W - 13]) for (let z = zs; z < zs + 9; z++) for (let y = hood - 8; y < hood - 3; y++) v.set(L - 1, y, z, (z === zs || z === zs + 8 || y === hood - 8) ? 0xc8ccd4 : 0xfff6d0, !(z === zs || z === zs + 8 || y === hood - 8));
-  for (let z = mid - 7; z < mid + 7; z++) for (let y = sill + 1; y < sill + 6; y++) { v.set(L, y, z, z === mid - 7 || z === mid + 6 || y === sill + 1 || y === sill + 5 ? 0x2b2c31 : ((z + y) % 3 ? 0xf4f4f0 : 0x34373d)); v.set(-1, y, z, z === mid - 7 || z === mid + 6 || y === sill + 1 || y === sill + 5 ? 0x2b2c31 : ((z + y) % 3 ? 0xf4f4f0 : 0x34373d)); }
-  // retro: fanali, paraurti, scarico
-  for (let z = 2; z < W - 2; z++) for (let y = sill; y < sill + 7; y++) v.set(0, y, z, y === sill + 3 ? 0x8d929c : 0x2b2c31);
-  for (const zs of [3, W - 13]) for (let z = zs; z < zs + 10; z++) for (let y = beltAt(1) - 7; y < beltAt(1) - 3; y++) v.set(0, y, z, z === zs + 9 || z === zs ? 0xd8d0c8 : 0xa80c06, !(z === zs + 9 || z === zs));
-  for (let z = W - 12; z < W - 9; z++) for (let y = sill + 1; y < sill + 3; y++) v.set(-1, y, z, 0x8d929c);
-  // maniglie e specchietti
-  for (const s of doorSeams.slice(0, -1)) for (const z of [-1, W]) { v.set(Math.round(s) + 4, beltAt(Math.round(s)) - 5, z, 0x8d929c); v.set(Math.round(s) + 5, beltAt(Math.round(s)) - 5, z, 0x8d929c); }
-  for (const [z0, z1] of [[-4, 0], [W, W + 4]]) for (let z = z0; z < z1; z++) for (let y = hood + 1; y < hood + 5; y++) for (let x = Math.floor(t3) - 3; x < Math.floor(t3); x++) v.set(x, y, z, x === Math.floor(t3) - 3 ? 0x4a6488 : bodyC);
-  if (o.taxi) for (let x = Math.round((t1 + t2) / 2) - 6; x < Math.round((t1 + t2) / 2) + 6; x++) for (let z = mid - 8; z < mid + 8; z++) for (let y = roof; y < roof + 5; y++) v.set(x, y, z, y === roof ? 0x2b2c31 : 0xffe680, y > roof);
-  if (o.police) for (let x = Math.round((t1 + t2) / 2) - 5; x < Math.round((t1 + t2) / 2) + 5; x++) for (let z = 8; z < W - 8; z++) for (let y = roof; y < roof + 4; y++) v.set(x, y, z, y === roof ? 0x2b2c31 : z < mid - 2 ? 0xff2a2a : z > mid + 1 ? 0x2a5aff : 0xf4f4f6, y > roof);
-  if (o.sport) { for (const z of [6, W - 7]) for (let y = beltAt(2); y < beltAt(2) + 4; y++) v.set(3, y, z, 0x1b1c20); for (let x = 0; x < 8; x++) for (let z = 3; z < W - 3; z++) v.set(x, beltAt(2) + 4, z, x === 0 ? 0x1b1c20 : bodyC); }
-  if (o.suv) { for (const z of [6, W - 7]) for (let x = Math.round(t1); x < Math.round(t2); x++) v.set(x, roof, z, 0x8d929c);
-    for (let dx = -10; dx <= 10; dx++) for (let dy = -10; dy <= 10; dy++) { const d = Math.hypot(dx, dy); if (d > 10) continue; for (let x = -4; x < 0; x++) v.set(x, Math.round(hood * 0.55) + dy, mid + dx, d < 5 ? 0x8d929c : (x === -4 ? 0x1b1c20 : 0x26272b)); } }
-  return { v, L, W, wheelX: wx, R, roofY: (roof + (o.police || o.taxi ? 4 : 0)) / 32 };
+  for (let z = 1; z < W - 1; z++) for (let y = sill; y < sill + 6; y++) { v.set(L - 1, y, z, bump); v.set(0, y, z, bump); }           // paraurti
+  for (const zs of [3, W - 13]) for (let z = zs; z < zs + 10; z++) for (let y = beltAt(L - 3) - 8; y < beltAt(L - 3) - 3; y++) v.set(L - 1, y, z, 0xfff4c8, true);   // fari
+  for (const zs of [3, W - 13]) for (let z = zs; z < zs + 10; z++) for (let y = beltAt(2) - 8; y < beltAt(2) - 3; y++) v.set(0, y, z, 0xd8141a, true);        // fanali
+  for (let z = mid - 6; z < mid + 6; z++) for (let y = sill + 1; y < sill + 5; y++) { v.set(L, y, z, 0xf4f4f0); v.set(-1, y, z, 0xf4f4f0); }                  // targhe
+  for (const [z0, z1] of [[-3, 0], [W, W + 3]]) for (let z = z0; z < z1; z++) for (let y = hood + 1; y < hood + 4; y++) for (let x = Math.floor(t3) - 3; x < Math.floor(t3); x++) v.set(x, y, z, dark);   // specchietti
+  if (o.taxi) for (let x = Math.round((t1 + t2) / 2) - 7; x < Math.round((t1 + t2) / 2) + 7; x++) for (let z = mid - 9; z < mid + 9; z++) for (let y = roof; y < roof + 6; y++) v.set(x, y, z, y === roof ? 0x1e2028 : 0xffe14a, y > roof);
+  if (o.police) for (let x = Math.round((t1 + t2) / 2) - 5; x < Math.round((t1 + t2) / 2) + 5; x++) for (let z = 6; z < W - 6; z++) for (let y = roof; y < roof + 5; y++) v.set(x, y, z, y === roof ? 0x1e2028 : z < mid - 1 ? 0xff2a2a : z > mid ? 0x2a6aff : 0xf4f4f6, y > roof);
+  if (o.sport) { for (const z of [8, W - 9]) for (let y = beltAt(3); y < beltAt(3) + 6; y++) v.set(4, y, z, 0x1e2028); for (let x = 0; x < 10; x++) for (let z = 3; z < W - 3; z++) for (let y = beltAt(3) + 6; y < beltAt(3) + 8; y++) v.set(x, y, z, x < 2 ? 0x1e2028 : bodyC);
+    for (let x = Math.round(L * 0.78); x < Math.round(L * 0.9); x++) for (let z = mid - 2; z < mid + 2; z++) v.set(x, beltAt(x), z, 0x1e2028); }                          // presa d'aria
+  if (o.suv) { for (const z of [6, W - 7]) for (let x = Math.round(t1); x < Math.round(t2); x++) for (let y = roof; y < roof + 3; y++) v.set(x, y, z, 0x3a3d48);
+    for (let dx = -10; dx <= 10; dx++) for (let dy = -10; dy <= 10; dy++) { const d = Math.hypot(dx, dy); if (d > 10) continue; for (let x = -5; x < 0; x++) v.set(x, Math.round(hood * 0.55) + dy, mid + dx, d < 4 ? 0x9aa0aa : 0x1e2028); } }
+  return { v, L, W, wheelX: wx, R, roofY: (roof + (o.police || o.taxi ? 5 : 0)) / 32 };
 }
-export function wheel(r = 11) {                                                                 // ruota: battistrada, spalla, cerchio a 5 razze, mozzo
-  const v = new Vox();
-  for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) { const d = Math.hypot(dx, dy); if (d > r + 0.3) continue;
-    const ang = Math.atan2(dy, dx), spoke = Math.abs(((ang / (Math.PI * 2 / 5)) % 1 + 1) % 1 - 0.5) > 0.36;
-    for (let z = 0; z < 7; z++) {
-      let c;
-      if (d > r - 3.2) c = d > r - 0.8 ? (Math.floor((ang + Math.PI) * r / 2) % 2 ? 0x1b1c20 : 0x2a2b30) : (z === 0 || z === 6 ? 0x232428 : 0x1b1c20);
-      else if (d < 2) c = z === 6 ? 0xeef0f4 : 0x9aa0aa;
-      else if (z === 6) c = d > r - 4.2 ? 0xbfc3ca : spoke ? 0xd5d7dc : null;
-      else c = z === 5 && !spoke ? 0x3a3d44 : 0x6d7078;
-      if (c !== null) v.set(dx, dy, z, c);
-    } }
+/* furgone, pickup, fuoristrada (e furgone della polizia): forme squadrate, muso verso +x, ruote grandi */
+export function truck(bodyC, o = {}) {
+  const type = o.type, v = new Vox(), glass = 0x1c2236, shine = 0x4a5a80, bump = 0x2a2b33, dark = 0x1e2028;
+  const L = type === 'van' ? 172 : type === 'pickup' ? 162 : 134, W = type === 'jeep' ? 60 : 64, R = 12, sill = type === 'jeep' ? 12 : 9;
+  const wx = [Math.round(L * (type === 'van' ? 0.2 : 0.18)), Math.round(L * 0.8)];
+  const arch = (x, y) => wx.some(c => Math.hypot(x - c, y - R) < R + 3);
+  const inPlan = (x, z) => { const cx = Math.min(x, L - 1 - x), cz = Math.min(z, W - 1 - z); return !(cx < 4 && cz < 4 && cx + cz < 5); };
+  let roofTop = 0;
+  // profilo: per ogni x l'altezza della carrozzeria piena e (se c'è) dell'abitacolo di vetro col tetto
+  const prof = x => {
+    if (type === 'van') { const nose = L - 1 - x; if (nose < 20) return { belt: 36 - Math.max(0, 4 - nose), top: 0 };
+      if (nose < 40) return { belt: 44, top: 44 + Math.round((80 - 44) * (nose - 20) / 20), shield: true }; return { belt: 80, top: 0, box: true }; }
+    if (type === 'pickup') { const f = x / L; if (f > 0.68) return { belt: 40 - Math.max(0, 4 - (L - 1 - x)), top: 0 };
+      if (f > 0.4) return { belt: 40, top: f > 0.6 ? 40 + Math.round((66 - 40) * (0.68 - f) / 0.08) : 66 }; return { belt: 40, top: 0, bed: true }; }
+    const f = x / L; return { belt: 38, top: 0, open: f > 0.16 && f < 0.6 };   // fuoristrada: tutto aperto sopra
+  };
+  for (let x = 0; x < L; x++) { const P = prof(x);
+    for (let z = 0; z < W; z++) { if (!inPlan(x, z)) continue;
+      const edge = z < 3 || z > W - 4 || x < 3;
+      for (let y = sill; y < P.belt; y++) {
+        if (arch(x, y) && y < sill + 2 * R) continue;
+        if ((P.bed || P.open) && !edge && y > sill + 9 && !(P.open && x > L * 0.58)) continue;   // cassone / abitacolo aperto
+        let c = bodyC;
+        if (y < sill + 3) c = bump;
+        if (o.police) c = y > 52 ? 0xf4f4f6 : (y > 40 && y < 45 ? 0xf4f4f6 : dark);            // furgone polizia: nero con fascia e tetto bianchi
+        if (P.box && (z === 0 || z === W - 1) && x > L - 62 && y > 50 && y < 72) c = (x - y + 400) % 22 < 3 ? shine : glass;   // finestrini della cabina
+        if (P.box && (z === 0 || z === W - 1) && Math.abs(x - L * 0.45) < 1) c = tint(c, 0.7);                                 // porta scorrevole
+        if (type === 'jeep' && y > P.belt - 3) c = tint(bodyC, 0.85);
+        v.set(x, y, z, c);
+      }
+      if (P.top) for (let y = P.belt; y < P.top; y++) { const k = Math.floor((y - P.belt) / 6), z0 = 2 + k, z1 = W - 3 - k; if (z < z0 || z > z1) continue;
+        const roof = y >= P.top - 2; v.set(x, y, z, roof ? (o.police ? 0xf4f4f6 : bodyC) : (x - y + 400) % 22 < 3 ? shine : glass); }
+      roofTop = Math.max(roofTop, P.top, P.belt);
+    }
+  }
+  if (type === 'van') for (let x = 6; x < L - 40; x++) for (let z = 2; z < W - 2; z++) v.set(x, 80, z, o.police ? 0xf4f4f6 : tint(bodyC, 0.92));   // tetto
+  if (type === 'pickup') for (let x = 3; x < Math.round(L * 0.4); x++) for (let z = 3; z < W - 3; z++) v.set(x, sill + 9, z, 0x3a3d48);                // fondo del cassone
+  if (type === 'jeep') {
+    const ws = Math.round(L * 0.6);
+    for (let z = 2; z < W - 2; z++) for (let y = 38; y < 60; y++) v.set(ws, y, z, z < 4 || z > W - 5 || y > 57 ? dark : (z - y + 400) % 16 < 2 ? shine : glass);   // parabrezza col telaio
+    const rb = Math.round(L * 0.3);
+    for (const z of [3, 4, W - 5, W - 4]) for (let y = 38; y < 66; y++) for (let x = rb; x < rb + 2; x++) v.set(x, y, z, dark);                          // roll-bar
+    for (let z = 3; z < W - 3; z++) for (let y = 64; y < 66; y++) for (let x = rb; x < rb + 2; x++) v.set(x, y, z, dark);
+    for (const [sx, sw] of [[Math.round(L * 0.44), 14], [Math.round(L * 0.22), 12]]) for (let x = sx; x < sx + sw; x++) for (let z = 6; z < W - 6; z++) { if (Math.abs(z - W / 2) < 2 && sw === 14) continue;
+      for (let y = sill + 9; y < sill + 16; y++) v.set(x, y, z, 0x3a2a24); if (x < sx + 3) for (let y = sill + 16; y < sill + 30; y++) v.set(x, y, z, 0x4a3630); }   // sedili
+    for (let dx = -12; dx <= 12; dx++) for (let dy = -12; dy <= 12; dy++) { const d = Math.hypot(dx, dy); if (d > 12) continue; for (let x = -6; x < 0; x++) v.set(x, 30 + dy, W / 2 + dx, d < 4 ? 0x9aa0aa : 0x18191e); }   // ruota di scorta
+    for (let z = 10; z < W - 10; z++) for (let y = 22; y < 34; y++) if (z % 4 !== 0) v.set(L - 1, y, z, 0x1e2028);                                           // griglia
+    for (const z of [0, W - 1]) for (let x = 0; x < L; x++) for (let y = sill; y < sill + 4; y++) if (arch(x, y + 6)) v.set(x, y + 2 * R - 2, z, dark);
+  }
+  const mid = W / 2, fb = type === 'van' ? 30 : 32;
+  for (let z = 1; z < W - 1; z++) for (let y = sill; y < sill + 6; y++) { v.set(L - 1, y, z, bump); v.set(0, y, z, bump); }                     // paraurti
+  for (const zs of [3, W - 13]) for (let z = zs; z < zs + 10; z++) for (let y = fb - 6; y < fb - 1; y++) v.set(L - 1, y, z, 0xfff4c8, true);       // fari
+  for (const zs of [2, W - 6]) for (let z = zs; z < zs + 4; z++) for (let y = 22; y < 34; y++) v.set(0, y, z, 0xd8141a, true);                   // fanali
+  for (let z = mid - 6; z < mid + 6; z++) for (let y = sill + 1; y < sill + 5; y++) { v.set(L, y, z, 0xf4f4f0); v.set(-1, y, z, 0xf4f4f0); }      // targhe
+  let top = roofTop;
+  if (o.police) { const cx = type === 'van' ? L - 50 : Math.round(L * 0.55), y0 = type === 'van' ? 81 : 66;
+    for (let x = cx - 5; x < cx + 5; x++) for (let z = 6; z < W - 6; z++) for (let y = y0; y < y0 + 5; y++) v.set(x, y, z, y === y0 ? 0x1e2028 : z < mid - 1 ? 0xff2a2a : z > mid ? 0x2a6aff : 0xf4f4f6, y > y0);
+    top = y0 + 5;
+    for (const z of [0, W - 1]) for (let x = Math.round(L * 0.3); x < Math.round(L * 0.62); x++) for (let y = 56; y < 60; y++) if ((x >> 1) % 2) v.set(x, y, z, 0x2a5ad8); }   // striscia blu
+  return { v, L, W, wheelX: wx, R, roofY: top / 32 };
+}
+
+/* idrovolante: fusoliera, ala alta, due galleggianti, elica sul muso (muso verso +x, cubetti da 6,25 cm) */
+export function seaplane(col = 0xf4f4f0, trim = 0xe8302a) {
+  const v = new Vox(), L = 120, glass = 0x1c2236;
+  for (let x = 0; x < L; x++) { const f = x / L, r = f < 0.2 ? 3 + f * 30 : f > 0.85 ? 9 - (f - 0.85) * 40 : 9, h = f < 0.2 ? 4 + f * 40 : 12;
+    for (let z = -Math.ceil(r); z <= Math.ceil(r); z++) for (let y = 0; y < h; y++) { if (Math.abs(z) > r) continue;
+      let c = y === 5 || y === 6 ? trim : col;
+      if (f > 0.55 && f < 0.78 && y > 7 && y < 11 && Math.abs(z) > r - 1.5) c = glass;                       // finestrini
+      if (f > 0.76 && f < 0.82 && y > 6) c = glass;                                                         // parabrezza
+      v.set(x, 26 + y + Math.round((f < 0.2 ? (0.2 - f) * 30 : 0)), z, c); } }
+  for (let x = 2; x < 16; x++) for (let y = 38; y < 56 - Math.round(x * 0.4); y++) v.set(x, y, 0, x > 12 ? trim : col);    // deriva
+  for (let x = 0; x < 14; x++) for (let z = -22; z <= 22; z++) v.set(x, 40, z, Math.abs(z) > 18 ? trim : col);           // piani di coda
+  for (let x = 66; x < 84; x++) for (let z = -88; z <= 88; z++) { v.set(x, 39, z, Math.abs(z) > 80 ? trim : col); if (x === 66 || x === 83) v.set(x, 38, z, tint(col, 0.85)); }   // ala alta
+  for (const sz of [-22, 22]) {
+    for (let x = 34; x < 108; x++) { const f = (x - 34) / 74, hh = f > 0.85 ? Math.round((1 - f) * 30) : 5;
+      for (let z = sz - 4; z <= sz + 4; z++) for (let y = 0; y < Math.max(2, hh); y++) v.set(x, y + (f > 0.85 ? 5 - Math.max(2, hh) : 0), z, y === 0 ? 0x9aa0aa : 0xd8dce4); }   // galleggianti
+    for (const x of [52, 84]) for (let y = 5; y < 28; y++) { const z = Math.round(sz * (1 - (y - 5) / 26)); v.set(x, y, z, 0x5a5e68); v.set(x + 1, y, z, 0x5a5e68); }   // montanti
+    for (let y = 30; y < 39; y++) v.set(72, y, Math.round(sz * 3), 0x5a5e68);
+  }
+  for (let y = 26; y < 42; y++) for (let z = -2; z <= 2; z++) v.set(L, y, z, 0x2a2b33);                                   // ogiva
+  for (let y = 10; y < 58; y++) v.set(L + 1, y, 0, 0x3a3d48);                                                            // elica
+  for (let z = -24; z <= 24; z++) v.set(L + 1, 34, z, 0x3a3d48);
   return v;
 }
+
+export function wheel(r = 11) {                                                                 // ruota arcade: gomma nera grossa, cerchio grigio semplice
+  const v = new Vox();
+  for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) { const d = Math.hypot(dx, dy); if (d > r + 0.3) continue;
+    for (let z = 0; z < 8; z++) v.set(dx, dy, z, d > r - 4 ? 0x18191e : z >= 6 ? (d < 2.5 ? 0x5a5e68 : 0xb8bcc6) : 0x2a2c33); }
+  return v;
+}
+
 export function trainCar(cab, i = 0) {                                                          // carrozza del treno (rifinita a cubetti doppi)
   const c = new Vox(), L = 160, W = 46, H = 52;
   for (let x = 0; x < L; x++) for (let y = 4; y < H; y++) for (let z = 0; z < W; z++) {
@@ -372,5 +442,80 @@ export function brickWall(len, h) {                                             
   for (let x = 0; x < len; x++) for (let y = 0; y < h; y++) for (let z = 0; z < 4; z++) { const row = Math.floor(y / 3), off = (row & 1) * 3;
     v.set(x, y, z, y % 3 === 2 ? 0x9a8f84 : (x + off) % 7 === 6 ? 0x8f857a : hash(Math.floor((x + off) / 7), row, 7) < 0.1 ? 0x7a4a3a : tint(0x9a5a44, 0.84 + hash(Math.floor((x + off) / 7), row, 5) * 0.22)); }
   for (let x = 0; x < len; x++) for (let z = -1; z < 5; z++) { v.set(x, h, z, 0x8d8a84); v.set(x, h + 1, z, z < 0 || z > 3 ? 0x7d7a74 : 0x9d9a94); }
+  return v;
+}
+
+/* ---------- alberi in stile pixel-art: chiome con luce dall'alto a sinistra in tre toni netti, palme, cespugli (cubetti da 6,25 cm) ---------- */
+const LEAF = {
+  green: [0x163f1c, 0x245f26, 0x3d8a32, 0x74b84a],          // più scuro e contrastato: le chiome si staccano dall'erba
+  red: [0xa3201a, 0xd8341c, 0xf2622a, 0xff9a4a],
+  pink: [0x9a3a6a, 0xc8508a, 0xe880b0, 0xffb0d0],
+};
+const LDIR = (() => { const l = [-0.45, 0.8, 0.4], n = Math.hypot(...l); return l.map(c => c / n); })();
+/** tono (0..3) per un punto della chioma con normale n: luce netta a tre bande + un po' di "macchie" */
+function leafTone(nx, ny, nz, X, Y, Z) {
+  const d = nx * LDIR[0] + ny * LDIR[1] + nz * LDIR[2] + (hash(X >> 2, Y >> 2, Z >> 2) - 0.5) * 0.35;
+  return d > 0.62 ? 3 : d > 0.25 ? 2 : d > -0.2 ? 1 : 0;
+}
+function blob(v, cx, cy, cz, r, pal, seed, patch) {
+  const R = Math.ceil(r + 3);
+  for (let x = -R; x <= R; x++) for (let y = -R; y <= R; y++) for (let z = -R; z <= R; z++) {
+    const X = Math.round(cx + x), Y = Math.round(cy + y), Z = Math.round(cz + z);
+    const d = Math.hypot(x, y * 1.12, z), rr = r + (hash((X >> 3) + seed, Y >> 3, Z >> 3) - 0.5) * 5 + (hash(X >> 1, Y >> 1, Z >> 1) < 0.25 ? 1 : 0);
+    if (d > rr || d < rr - 4) continue;
+    let p = pal; if (patch && hash((X >> 3) + 7, (Y >> 3) + seed, Z >> 3) < patch) p = LEAF.green;
+    v.set(X, Y, Z, p[leafTone(x / d, y / d, z / d, X, Y, Z)]);
+  }
+}
+/** albero a chioma tonda (verde, rosso fiorito o rosa): tronco che si apre a Y, chioma fatta di 5-7 "nuvole" */
+export function bigTree(o = {}) {
+  const r = o.r ?? 30, h = o.h ?? 44, seed = o.seed ?? 1, pal = LEAF[o.kind ?? 'green'], patch = o.kind === 'red' || o.kind === 'pink' ? 0.22 : 0;
+  const v = new Vox(), bark = [0x5a3a22, 0x7a5030, 0x946640];
+  const trunk = (x0, y0, z0, x1, y1, z1, w) => { const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0, z1 - z0));
+    for (let k = 0; k <= n; k++) { const t = k / n, cx = x0 + (x1 - x0) * t, cy = y0 + (y1 - y0) * t, cz = z0 + (z1 - z0) * t;
+      for (let a = 0; a < w; a++) for (let b = 0; b < w; b++) v.set(Math.round(cx + a - w / 2), Math.round(cy), Math.round(cz + b - w / 2), bark[a === 0 || b === w - 1 ? 0 : a === w - 1 || b === 0 ? 2 : 1]); } };
+  trunk(0, 0, 0, 0, h * 0.55, 0, 7); for (let y = 0; y < 3; y++) trunk(0, y, 0, 0, y, 0, 9 - y);
+  const top = h + r * 0.45, n = 5 + (seed % 3), blobs = [[0, top, 0, r * 0.8]];
+  for (let k = 0; k < n; k++) { const a = k / n * Math.PI * 2 + hash(seed, k, 3) * 0.8, rad = r * (0.55 + hash(seed, k, 4) * 0.3);
+    blobs.push([Math.cos(a) * rad, top + (hash(seed, k, 5) - 0.6) * r * 0.6, Math.sin(a) * rad, r * (0.5 + hash(seed, k, 6) * 0.22)]); }
+  for (const [bx, by, bz] of blobs.slice(1, 4)) trunk(0, h * 0.5, 0, bx * 0.6, by - r * 0.35, bz * 0.6, 4);    // rami
+  for (const [k, [bx, by, bz, br]] of blobs.entries()) blob(v, bx, by, bz, br, pal, seed + k, patch);
+  return v;
+}
+/** palma: tronco ad anelli un po' curvo, ciuffo di foglie che ricadono, noci di cocco */
+export function palm(o = {}) {
+  const h = o.h ?? 120, seed = o.seed ?? 1, v = new Vox(), lean = o.lean ?? 0.1;
+  const a0 = hash(seed, 3, 9) * Math.PI * 2, lx = Math.cos(a0), lz = Math.sin(a0);
+  let TX = 0, TZ = 0;
+  for (let y = 0; y < h; y++) {
+    const t = y / h, off = lean * h * t * t; TX = Math.round(off * lx); TZ = Math.round(off * lz);
+    const ring = y % 7 < 2, w = y < 4 ? 6 : 4;
+    for (let x = 0; x < w; x++) for (let z = 0; z < w; z++) v.set(TX + x - (w - 4) / 2, y, TZ + z - (w - 4) / 2, ring ? (x === 0 ? 0x4a3020 : 0x5e3e26) : x === 0 || z === w - 1 ? 0x6e4a2c : x === w - 1 || z === 0 ? 0xa07650 : 0x8a6240);
+  }
+  const cx = TX + 2, cz = TZ + 2, cy = h + 2, fr = [0x14401e, 0x1f6a2c, 0x3a9a3c, 0x7cc452];
+  for (const [dx, dz] of [[0, 0], [2, 1], [1, 2]]) v.box(cx + dx - 1, cy - 4, cz + dz - 1, cx + dx + 2, cy - 1, cz + dz + 2, 0x6a4a22);   // cocchi
+  const n = 8;
+  for (let k = 0; k < n; k++) {
+    const a = k / n * Math.PI * 2 + hash(seed, k, 1) * 0.5, L = 40 + hash(seed, k, 2) * 14, ux = Math.cos(a), uz = Math.sin(a), px = -uz, pz = ux;
+    const lit = ux * LDIR[0] + uz * LDIR[2] > 0;
+    for (let s = 0; s <= L; s++) {
+      const t = s / L, rise = Math.sin(t * Math.PI * 0.6) * 10 - t * t * 26, y = cy + rise;
+      const w = s < 4 ? 0 : Math.round(Math.sin(Math.PI * Math.min(1, t * 1.1)) * 7);
+      for (let p = -w; p <= w; p++) {
+        if (p !== 0 && (s + Math.abs(p)) % 3 === 0) continue;                        // fessure tra le foglioline
+        const X = Math.round(cx + ux * s + px * p), Z = Math.round(cz + uz * s + pz * p), Y = Math.round(y - Math.abs(p) * 0.55);
+        const tone = p === 0 ? 1 : (p > 0) === lit ? 3 : 2;
+        v.set(X, Y, Z, fr[t > 0.85 ? Math.max(0, tone - 1) : tone]); v.set(X, Y - 1, Z, fr[0]);
+      }
+    }
+  }
+  return v;
+}
+/** cespuglio basso tondo, a volte con bacche/fiori */
+export function bush(o = {}) {
+  const r = o.r ?? 10, seed = o.seed ?? 1, v = new Vox(), berry = o.berry;
+  blob(v, 0, r * 0.55, 0, r, LEAF.green, seed, 0);
+  if (berry) for (let k = 0; k < r * 2; k++) { const a = hash(seed, k, 1) * Math.PI * 2, b = hash(seed, k, 2) * 1.2, x = Math.round(Math.cos(a) * Math.cos(b) * r), z = Math.round(Math.sin(a) * Math.cos(b) * r), y = Math.round(r * 0.55 + Math.sin(b) * r / 1.12);
+    v.box(x, y, z, x + 2, y + 2, z + 2, berry); }
   return v;
 }

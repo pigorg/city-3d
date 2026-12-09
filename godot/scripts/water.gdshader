@@ -6,6 +6,8 @@ uniform vec3 deep : source_color = vec3(0.07, 0.20, 0.34);
 uniform vec3 shallow : source_color = vec3(0.16, 0.42, 0.58);
 uniform vec3 foam : source_color = vec3(0.75, 0.88, 0.95);
 uniform float cell = 0.5;
+uniform float box_foam = 1.0;
+uniform float sparkles = 1.0;   // luccichii bianchi (la demo retro li riduce)   // schiuma lungo la banchina rettangolare della città (0 = no)
 
 varying vec3 wpos;
 
@@ -22,11 +24,11 @@ void fragment() {
 	w = floor(w * 2.5) / 2.5;                                   // sfumature a gradini, come i cubetti
 	vec3 col = mix(deep, shallow, clamp(0.5 + w * 0.35, 0.0, 1.0));
 	float sparkle = step(0.985, hash(c + floor(TIME * 1.5)));
-	col = mix(col, foam, sparkle * 0.6);
+	col = mix(col, foam, sparkle * 0.6 * sparkles);
 	// vicino alla banchina l'acqua è più chiara (schiuma contro il muro)
 	vec2 edge = abs(wpos.xz) - vec2(54.0, 50.0);
 	float d = max(edge.x, edge.y);
-	col = mix(col, foam, step(d, 0.75) * step(0.0, d) * 0.35 * (0.6 + 0.4 * sin(TIME * 2.0 + c.x + c.y)));
+	col = mix(col, foam, box_foam * step(d, 0.75) * step(0.0, d) * 0.35 * (0.6 + 0.4 * sin(TIME * 2.0 + c.x + c.y)));
 	ALBEDO = col;
 	ROUGHNESS = 0.12;
 	SPECULAR = 0.7;

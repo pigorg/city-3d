@@ -9,6 +9,11 @@ Versione "vera" del gioco, in **Godot 4.7** con renderer **Mobile** e fisica **J
    node tools/vox/city.mjs
    ```
    Il comando va lanciato dalla cartella principale del progetto e richiede circa 20 secondi.
+   Per la demo retro (le tre isole, circa 2-4 minuti) serve anche:
+   ```
+   node --max-old-space-size=8000 tools/vox/island.mjs
+   ```
+   Poi si avvia con `demo-retro.bat`.
 2. Apri questa cartella (`godot/`) con Godot 4.7 e premi **F5**.
    In alternativa, da terminale: `godot --path godot`.
 
@@ -24,6 +29,20 @@ Versione "vera" del gioco, in **Godot 4.7** con renderer **Mobile** e fisica **J
 | Mouse | guardarsi intorno (clic per catturare il mouse, Esc per liberarlo) |
 | N | giorno / notte |
 | L | cambia lingua (italiano / inglese), insegne comprese |
+
+## Editor delle mappe
+
+`editor-mappe.bat` (nella cartella principale) apre l'editor nel browser (http://localhost:8765).
+Dall'alto si disegnano isole, spiagge, strade (normali, con negozi, di città), la ferrovia (una linea: alle estremità nascono da sole le anse con le stazioni), la pista da rally,
+e si posano gli edifici (ospedale, polizia, bar, armeria, motel, frutta, negozi col nome scelto, case, palazzi, stazione), alberi, bagnini, torri dell'acqua, auto e il punto di partenza.
+Case, negozi, alberi, ombrelloni e barche si possono far riempire in automatico.
+
+- **Salva** scrive `tools/maps/<nome>.json`
+- **Costruisci** genera il mondo in `godot/assets/maps/<nome>/` (1-3 minuti) e lo importa in Godot
+- **Gioca** avvia la demo con quella mappa (a mano: `--map=<nome>` dopo `--`)
+- "Copia le isole attuali" parte dalle isole A, B e C (la ferrovia va ridisegnata)
+
+Senza `MAPFILE` il generatore (`tools/vox/island.mjs`) continua a produrre le isole di sempre in `assets/island/`.
 
 ## Come è fatto
 
@@ -51,3 +70,39 @@ godot --path godot -- --shot=percorso/immagine.png --view=overview|street|alley|
 ```
 
 Salva un'immagine dopo circa 4 secondi e scrive nel terminale FPS, draw call e numero di triangoli.
+
+### Prove automatiche della demo retro
+
+```
+godot --path godot -- --retro --shot=percorso/immagine.png --view=VISTA
+```
+
+| Vista | Cosa prova |
+|---|---|
+| `none` | solo la scena di partenza, con gli FPS |
+| `rdrive`, `rwanted` | guida, e polizia con tre stelle |
+| `rbridge` | attraversare il ponte in auto |
+| `rtrain`, `rloop`, `rcross` | salire sul treno, giro completo dell'anello (A → B → A → C), sbarre del passaggio a livello |
+| `rcity`, `relev` | città della terza isola, salita sulla sopraelevata |
+| `rrally` | auto sportiva alla partenza della pista da rally |
+| `rhouse`, `rbin` | auto contro un palazzo (muro rovinato), auto contro i bidoni |
+| `rpier` | camminare su un pontile |
+| `rshop`, `rchain` | negozio di armi, esplosioni a catena |
+| `rplane` | salire sull'idrovolante al pontile, decollare e virare |
+| `rcops` | inseguimento: i poliziotti scendono, se non ti fermi sparano (la vita scende) |
+| `rshow` | vetrina dei mezzi nuovi (furgone, pickup, fuoristrada, furgone della polizia) e scie dei proiettili |
+| `rdune`, `rjump` | auto sportiva sulle dunette e sul salto della pista |
+| `rmap` | apre la mappa (tasto M) |
+| `rtraffic` | traffico da solo per 50 s: conta auto rovinate, in fiamme o perse (devono restare 0) |
+| `rbeach`, `rgrass` | impronte di Marc sulla sabbia, scie delle ruote su un prato |
+| `rsigns` | davanti a un'insegna: `--sign=NOME` (ARMERIA, BARBIERE, OSPEDALE, BANCA...), oppure `--at=x,z` e `--zoom=0.5` per guardare un punto qualsiasi |
+| `rfield` | Marc cammina in un prato aperto (colori stabili mentre si muove) |
+
+Con `--burst=N` si salvano anche N fotogrammi (uno ogni 4, dal 90°) accanto allo screenshot, e nel log c'è la posizione sullo schermo di chi si segue.
+
+Idrovolante (due per isola): al pontile con la scritta IDROVOLANTE premi E. W/S gas e freno, A/D virata, Spazio sale, Shift scende.
+Decolla sopra i 72 km/h, ammara solo sull'acqua; per scendere fermati vicino a un pontile e premi E.
+
+Mappa: tasto M apre e chiude la mappa delle tre isole (strade, ferrovia, pista rally, armeria, polizia, ospedale, stazioni, idrovolanti, tua posizione e polizia).
+
+Opzioni di prova: `--ntraffic=N` e `--nwalkers=N` cambiano il numero di auto e di passanti.

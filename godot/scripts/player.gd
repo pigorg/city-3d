@@ -21,6 +21,7 @@ var car: Node = null                    # auto guidata in questo momento
 var _mouse_t := 10.0                    # secondi dall'ultimo movimento del mouse: dopo un attimo la telecamera torna dietro
 var _ref_yaw := 0.0                     # direzione di riferimento dei tasti, fissata quando si inizia a premere
 var _last_inp := Vector2.ZERO
+var fixed_view := false               # demo retro: la telecamera è della demo (vista dall'alto fissa), i tasti sono relativi allo schermo
 
 func setup(m: Node, look: String) -> void:
 	main = m
@@ -30,13 +31,16 @@ func setup(m: Node, look: String) -> void:
 	floor_max_angle = deg_to_rad(50)
 	safe_margin = 0.02
 	rig = PersonRig.new(); add_child(rig); rig.build(m, look)
+	_cam_y = global_position.y
+	if fixed_view: yaw = 0.0; collision_mask |= 4; return
 	cam_pivot = Node3D.new(); cam_pivot.top_level = true; add_child(cam_pivot)
 	cam_arm = SpringArm3D.new(); cam_arm.spring_length = 6.6; cam_arm.margin = 0.3; cam_arm.add_excluded_object(get_rid()); cam_pivot.add_child(cam_arm)
 	camera = Camera3D.new(); camera.fov = 64; camera.far = 140.0; cam_arm.add_child(camera); camera.current = true
 	_cam_y = global_position.y
 
 func set_facing(r: float) -> void:
-	rig.rotation.y = r; yaw = r + PI
+	rig.rotation.y = r
+	if not fixed_view: yaw = r + PI
 
 func cam_override(pos: Vector3, look_at_pt: Vector3) -> void:
 	_override = true
@@ -45,6 +49,11 @@ func cam_override(pos: Vector3, look_at_pt: Vector3) -> void:
 	camera.look_at_from_position(pos, look_at_pt)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if fixed_view:
+		if event.is_action_pressed("interact"):
+			if car: _exit_car()
+			else: _try_enter_car()
+		return
 	if event is InputEventMouseButton and event.pressed: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -64,22 +73,30 @@ func _try_enter_car() -> void:
 	if best == null: return
 	car = best
 	col.disabled = true; rig.visible = false; velocity = Vector3.ZERO
-	cam_arm.add_excluded_object(car.get_rid())
+	if cam_arm: cam_arm.add_excluded_object(car.get_rid())
+	if car.has_method("swing_door"): car.swing_door(global_position)
 	car.set_driver(true)
 
 func _exit_car() -> void:
 	var b: Basis = car.global_transform.basis
-	var half: float = car.half_width + 0.7
-	var spots := [car.global_position + b.x * half, car.global_position - b.x * half, car.global_position - b.z * (car.half_length + 0.8)]
+	var half: float = car.half_width + 0.75
+	var flat := Vector3(car.global_position.x, car.global_position.y + 0.35, car.global_position.z)
+	var spots := [flat + b.x * half, flat - b.x * half, flat - b.z * (car.half_length + 0.9), flat + b.z * (car.half_length + 0.9)]
 	var spot: Vector3 = spots[0]
+	col.disabled = false
+	add_collision_exception_with(car)                       # niente spinte all'auto mentre si scende
 	for s in spots:
-		var t := Transform3D(Basis(), s + Vector3.UP * 0.3)
-		if not test_move(t, Vector3.UP * 0.01): spot = s; break
+		if not test_move(Transform3D(Basis(), s), Vector3.UP * 0.01): spot = s; break
+	if car.has_method("swing_door"): car.swing_door(spot)
 	car.set_driver(false)
-	cam_arm.remove_excluded_object(car.get_rid())
-	global_position = spot + Vector3.UP * 0.3
+	var c: PhysicsBody3D = car
+	c.linear_velocity = c.linear_velocity * Vector3(1, 0, 1); c.angular_velocity = Vector3.ZERO
+	if cam_arm: cam_arm.remove_excluded_object(car.get_rid())
+	global_position = spot; velocity = Vector3.ZERO
+	rig.rotation.y = atan2(spot.x - c.global_position.x, spot.z - c.global_position.z)
 	car = null
-	col.disabled = false; rig.visible = true
+	rig.visible = true
+	get_tree().create_timer(0.8).timeout.connect(func() -> void: if is_instance_valid(c): remove_collision_exception_with(c))
 
 # ---------------------------------------------------------------- movimento
 func _physics_process(dt: float) -> void:
@@ -105,6 +122,12 @@ func _physics_process(dt: float) -> void:
 	elif Input.is_action_just_pressed("jump"): velocity.y = 6.2; on_floor = false
 	if on_floor and hv.length() > 0.2: _step_up(hv * dt)
 	move_and_slide()
+	for i in get_slide_collision_count():                 # a piedi: bidoni e coni si spingono / si calciano via
+		var col := get_slide_collision(i)
+		var rb := col.get_collider() as RigidBody3D
+		if rb and rb.is_in_group("prop") and rb.linear_velocity.length() < 2.0:
+			var push := -col.get_normal(); push.y = 0.0
+			rb.apply_central_impulse((push.normalized() * (3.0 + hv.length()) + Vector3.UP * 1.5) * rb.mass * 0.35)
 	# il personaggio si gira dolcemente verso la direzione di marcia
 	var hs := Vector2(velocity.x, velocity.z).length()
 	if hs > 0.3: rig.rotation.y = lerp_angle(rig.rotation.y, atan2(velocity.x, velocity.z), min(1.0, 10.0 * dt))
@@ -131,7 +154,7 @@ func _step_up(motion: Vector3) -> void:
 	_step_off -= h
 
 func _update_camera(dt: float) -> void:
-	if _override: return
+	if _override or fixed_view: return
 	var target_y: float = global_position.y
 	_cam_y = lerp(_cam_y, target_y, min(1.0, 8.0 * dt)) if abs(_cam_y - target_y) < 3.0 else target_y
 	if car:
