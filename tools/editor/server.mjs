@@ -4,6 +4,7 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
 
@@ -45,9 +46,18 @@ const server = http.createServer(async (req, res) => {
       const f = path.join(MAPS, name + '.json');
       return fs.existsSync(f) ? send(res, 200, fs.readFileSync(f, 'utf8')) : send(res, 404, { error: 'mappa non trovata' });
     }
-    if (req.method === 'GET' && u.pathname === '/api/reference') {   // le isole attuali del gioco, come punto di partenza
+    if (req.method === 'GET' && u.pathname === '/api/reference') {   // le isole attuali del gioco come mappa modificabile (punti di controllo veri)
+      const tmp = path.join(os.tmpdir(), 'minicity_layout.json');
+      const code = await new Promise(ok => { const p = spawn(process.execPath, [path.join(ROOT, 'tools', 'vox', 'island.mjs')], { cwd: ROOT, env: { ...process.env, EXPORT_LAYOUT: tmp } }); p.on('close', ok); p.on('error', () => ok(1)); });
+      if (code !== 0) return send(res, 500, { error: 'esportazione non riuscita' });
+      const lay = JSON.parse(fs.readFileSync(tmp, 'utf8'));
       const c = JSON.parse(fs.readFileSync(path.join(GODOT_DIR, 'assets', 'island', 'city.json'), 'utf8'));
-      return send(res, 200, { islands: c.islands, edges: c.road_graph.edges, track: c.track, rail: c.rail, markers: c.markers, labels: c.labels.map(l => ({ text: l.text, x: l.x, z: l.z })) });
+      const r1 = v => Math.round(v * 10) / 10, places = [];
+      const MK = { hospital_door: 'OSPEDALE', police_door: 'POLIZIA', bar_door: 'BAR', armory: 'ARMERIA', hotel_door: 'MOTEL', fruit_shop: 'FRUTTA' };
+      for (const [k, kind] of Object.entries(MK)) if (c.markers[k]) places.push({ kind, x: r1(c.markers[k].x), z: r1(c.markers[k].z) });
+      for (const l of c.labels) if (['BANCA', 'FARMACIA', 'BARBIERE'].includes(l.text) && l.x > -128) places.push({ kind: l.text, name: l.text, x: r1(l.x), z: r1(l.z) });
+      if (c.markers.station_A) places.push({ kind: 'station', x: r1(c.markers.station_A.x), z: r1(c.markers.station_A.z) });
+      return send(res, 200, { ...lay, places, auto: { buildings: true, trees: true, treeCount: 470, beach: true, boats: true } });
     }
     if (req.method === 'POST' && u.pathname === '/api/save') {
       if (!okName(name)) return send(res, 400, { error: 'nome non valido: solo lettere minuscole, numeri, - e _' });

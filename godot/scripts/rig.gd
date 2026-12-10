@@ -49,3 +49,28 @@ func animate(dt: float, speed: float, grounded: bool = true) -> void:
 		arms[0].rotation.x = -0.9; arms[1].rotation.x = -0.6
 		arms[0].rotation.z = -0.35; arms[1].rotation.z = 0.35
 		torso.rotation.x = 0.05; position.y = 0.0
+
+## interni: seduto (gambe in avanti, sedere sulla seduta), alla scrivania (braccia sulla tastiera), sdraiato (sul letto, a pancia in su)
+func pose(kind: String, seat_y: float, dt: float, typing := false) -> void:
+	_t += dt
+	if kind == "lie":
+		rotation.x = -PI / 2.0; position = Vector3(0, seat_y + 0.2 * scale.y, 0) + Vector3(sin(rotation.y), 0, cos(rotation.y)) * 0.85 * scale.y
+		for l in legs: l.rotation.x = 0.0
+		for a in arms: a.rotation.x = 0.0; a.rotation.z = 0.0
+		torso.rotation = Vector3(sin(_t * 1.2) * 0.02, 0, 0)
+		return
+	rotation.x = 0.0
+	position = Vector3(0, seat_y - HIP * scale.y + 0.04, 0)
+	for l in legs: l.rotation.x = -1.4
+	torso.rotation = Vector3(-0.04, 0, 0)
+	if kind == "desk":
+		arms[0].rotation.x = -1.15 + (sin(_t * 22.0) * 0.12 if typing else 0.0); arms[1].rotation.x = -1.15 + (sin(_t * 19.0 + 1.0) * 0.12 if typing else 0.0)
+		arms[0].rotation.z = -0.15; arms[1].rotation.z = 0.15
+	else:
+		arms[0].rotation.x = -0.45 + sin(_t * 1.1) * 0.03; arms[1].rotation.x = -0.45 + sin(_t * 1.3) * 0.03
+		arms[0].rotation.z = -0.12; arms[1].rotation.z = 0.12
+
+func reset_pose() -> void:
+	rotation.x = 0.0; position = Vector3.ZERO; torso.rotation = Vector3.ZERO
+	for l in legs: l.rotation = Vector3.ZERO
+	for a in arms: a.rotation = Vector3.ZERO

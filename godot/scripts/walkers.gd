@@ -41,7 +41,7 @@ func setup(m: Node, count: int) -> void:
 	if main.city.has("walk_loops"):                                   # isole: anelli intorno agli isolati dati dalla mappa
 		for lp in main.city.walk_loops:
 			var pts: Array[Vector3] = []
-			for q in lp: pts.append(Vector3(q[0], g, q[1]))
+			for q in lp: pts.append(Vector3(q[0], main.ground_y(q[0], q[1]), q[1]))
 			loops.append(pts)
 	else:
 		for i in rx.size() - 1: for j in rz.size() - 1:
@@ -72,7 +72,7 @@ func _make(look: String) -> Walker:
 ## poliziotto che scende dall'auto: corre verso Marc, gli intima di fermarsi, se scappa spara
 func spawn_cop(p: Vector3, car: Node3D) -> void:
 	var w := _make("cop")
-	w.cop = true; w.state = COP; w.pos = Vector3(p.x, main.city.roads.ground, p.z); w.body.global_position = w.pos; w.hp = 20.0
+	w.cop = true; w.state = COP; w.pos = Vector3(p.x, main.ground_y(p.x, p.z), p.z); w.body.global_position = w.pos; w.hp = 20.0
 	w.body.add_to_group("cop"); w.body.remove_from_group("walker")
 	w.gun = MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.09, 0.11, 0.32); w.gun.mesh = bm
 	var m := StandardMaterial3D.new(); m.albedo_color = Color("#1b1c20"); w.gun.material_override = m; w.rig.add_child(w.gun); w.gun.position = Vector3(-0.3, 1.18, 0.38)
@@ -98,7 +98,7 @@ func _cop(w: Walker, dt: float) -> void:
 		var step: Vector3 = to / max(d, 0.01) * 4.6 * dt
 		var q := PhysicsRayQueryParameters3D.create(w.pos + Vector3.UP * 0.9, w.pos + Vector3.UP * 0.9 + step.normalized() * 0.8); q.collision_mask = 1
 		if get_world_3d().direct_space_state.intersect_ray(q): step = step.rotated(Vector3.UP, 1.2)   # ostacolo: aggira
-		w.pos += step; sp = 4.6
+		w.pos += step; w.pos.y = main.ground_y(w.pos.x, w.pos.z); sp = 4.6
 	w.body.global_position = w.pos
 	w.rig.animate(dt, sp)
 	if sp == 0.0: w.rig.arms[0].rotation.x = PI / 2.0                          # fermo: pistola puntata
@@ -108,8 +108,8 @@ func _cop(w: Walker, dt: float) -> void:
 		if w.still_t > 1.0: w.still_t = 0.0; game._arrest(); return
 	else: w.still_t = 0.0
 	w.cool -= dt
-	if moving and d < 24.0 and w.cool <= 0.0:
-		w.cool = randf_range(0.7, 1.3)
+	if moving and d < 16.0 and w.cool <= 0.0 and game.wanted >= 2:                 # a una stella intimano l'alt, sparano solo dalle due stelle
+		w.cool = randf_range(1.8, 3.0)
 		var from: Vector3 = w.pos + Vector3.UP * 1.2 + to / max(d, 0.01) * 0.5
 		game.cop_fire(from, tp + Vector3.UP * 0.9 + tv * 0.15, w.body)
 
@@ -124,7 +124,7 @@ func shoot(body: Object, dmg: float, dir: Vector3) -> void:
 ## il conducente scende da un'auto rubata e scappa
 func spawn_fleeing(p: Vector3, look: String) -> void:
 	var w := _make(look)
-	w.state = FREE_RUN; w.pos = Vector3(p.x, main.city.roads.ground, p.z); w.t = 6.0; w.hands_up = 1.0
+	w.state = FREE_RUN; w.pos = Vector3(p.x, main.ground_y(p.x, p.z), p.z); w.t = 6.0; w.hands_up = 1.0
 	var away: Vector3 = w.pos - main.player.global_position; away.y = 0
 	w.vel = away.normalized() * 4.5 if away.length() > 0.1 else Vector3.RIGHT * 4.5
 
@@ -168,8 +168,9 @@ func _physics_process(dt: float) -> void:
 			FLY:
 				w.vel.y -= 18.0 * dt; w.pos += w.vel * dt; w.t += dt
 				w.rig.rotation.x += dt * 9.0
-				if w.pos.y <= g and w.vel.y < 0.0:
-					w.pos.y = g; w.state = DOWN; w.t = 0.0; w.rig.rotation.x = -PI / 2.0; w.rig.position.y = 0.15
+				var gy: float = main.ground_y(w.pos.x, w.pos.z)
+				if w.pos.y <= gy and w.vel.y < 0.0:
+					w.pos.y = gy; w.state = DOWN; w.t = 0.0; w.rig.rotation.x = -PI / 2.0; w.rig.position.y = 0.15
 				w.body.global_position = w.pos
 				w.rig.animate(dt, 0.0, false)
 				continue
@@ -185,7 +186,7 @@ func _physics_process(dt: float) -> void:
 					else: w.state = WALK; w.off = w.pos - (_path_at(w, w.s)[0] as Vector3); w.off.y = 0
 				continue
 			FREE_RUN:
-				w.t -= dt; w.pos += w.vel * dt; w.body.global_position = w.pos
+				w.t -= dt; w.pos += w.vel * dt; w.pos.y = main.ground_y(w.pos.x, w.pos.z); w.body.global_position = w.pos
 				w.rig.rotation.y = atan2(w.vel.x, w.vel.z)
 				w.rig.animate(dt, w.vel.length()); _hands(w, dt, 1.0)
 				if w.t <= 0.0: w.body.queue_free(); people.erase(w); break

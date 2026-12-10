@@ -29,18 +29,22 @@ var next_stop := 0
 var crossings: Array[Dictionary] = []     # {pos, dir (strada), closed, arms: [Node3D], lights: [MeshInstance3D], angle}
 var _blink := 0.0
 
-func setup(m: Node, g: Node) -> void:
-	main = m; game = g
-	for q in main.city.rail: pts.append(Vector3(q[0], 0.5, q[1]))
+var line := 0                              # linea ferroviaria (le mappe dell'editor possono averne più d'una, ognuna col suo treno)
+var sfx := ""                              # suffisso delle sue stazioni: "" per la prima linea, "2", "3"... per le altre
+
+func setup(m: Node, g: Node, li := 0) -> void:
+	main = m; game = g; line = li; sfx = str(li + 1) if li > 0 else ""
+	var rail: Array = main.city.rails[li] if main.city.has("rails") else main.city.rail
+	for q in rail: pts.append(Vector3(q[0], 0.5, q[1]))
 	loop = main.city.get("rail_loop", false)
 	if loop: pts.append(pts[0])                                     # anello: si richiude sul primo punto
 	cum.append(0.0)
 	for i in range(1, pts.size()): cum.append(cum[i - 1] + pts[i].distance_to(pts[i - 1]))
 	total = cum[cum.size() - 1]
-	s_a = _nearest_s(main.city.markers.station_A); s_b = _nearest_s(main.city.markers.station_B)
+	s_a = _nearest_s(main.city.markers["station_A" + sfx]); s_b = _nearest_s(main.city.markers["station_B" + sfx])
 	s = s_a
 	if loop:
-		for k in ["station_A", "station_B", "station_C"]:
+		for k in ["station_A" + sfx, "station_B" + sfx, "station_C" + sfx]:
 			if main.city.markers.has(k): _add_stops(main.city.markers[k])
 		stops.sort()
 		s = stops[0] if not stops.is_empty() else 0.0; next_stop = 1 % max(1, stops.size())
@@ -54,7 +58,7 @@ func setup(m: Node, g: Node) -> void:
 		model.position = Vector3(-a.get_center().x, -a.position.y, -a.get_center().z)
 		var cs := CollisionShape3D.new(); var sh := BoxShape3D.new(); sh.size = Vector3(min(a.size.x, a.size.z), a.size.y, car_len); cs.shape = sh; cs.position.y = a.size.y / 2.0; body.add_child(cs)
 		cars.append(body)
-	for c in main.city.get("crossings", []): _make_crossing(c)
+	for c in main.city.get("crossings", []): if int(c.get("line", 0)) == line: _make_crossing(c)
 	_place()
 
 func _nearest_s(mk: Dictionary) -> float:
@@ -166,9 +170,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _get_off() -> void:
 	var p: CharacterBody3D = main.player
-	var mk: Dictionary = main.city.markers.station_A
+	var mk: Dictionary = main.city.markers["station_A" + sfx]
 	var bd := 1e9
-	for k in ["station_A", "station_B", "station_C"]:                # la stazione più vicina al treno
+	for k in ["station_A" + sfx, "station_B" + sfx, "station_C" + sfx]:                # la stazione più vicina al treno
 		if not main.city.markers.has(k): continue
 		var m: Dictionary = main.city.markers[k]
 		var dd := Vector2(m.x - cars[1].global_position.x, m.z - cars[1].global_position.z).length()

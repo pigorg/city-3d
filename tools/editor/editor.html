@@ -36,7 +36,7 @@
   Nome <input id="name" value="nuova" size="14" title="solo lettere minuscole, numeri, - e _">
   <button id="bNew">Nuova</button>
   <select id="open"><option value="">Apri…</option></select>
-  <button id="bCopy" title="Parte dalle isole A, B e C del gioco: isole, strade, pista ed edifici speciali (la ferrovia va ridisegnata)">Copia le isole attuali</button>
+  <button id="bCopy" title="Carica le isole A, B e C del gioco con strade, ferrovia, sopraelevata, rotonda, pista ed edifici speciali, pronte da modificare">Carica le isole attuali</button>
   <button id="bUndo" title="Ctrl+Z">Annulla</button>
   <span style="flex:1"></span>
   <button id="bSave">Salva</button>
@@ -53,10 +53,18 @@
     <button data-t="road"><i>═</i>Strada</button>
     <button data-t="rail"><i>╪</i>Ferrovia</button>
     <button data-t="track"><i>◯</i>Pista rally</button>
+    <button data-t="hill"><i>▲</i>Montagna</button>
+    <button data-t="block"><i>▙</i>Blocco</button>
   </div>
+  <div class="row" id="reliefRow" style="display:none">Altezza <input id="reliefH" type="number" value="20" min="1" max="60" step="1" style="width:60px"> m</div>
   <div class="row" id="roadType">Tipo strada
     <select id="rtype"><option value="normale">normale (case)</option><option value="negozi">con negozi</option><option value="citta">città (palazzi, semafori)</option></select>
   </div>
+  <div id="selBox"><h3>Selezionato</h3><div id="selInfo" class="hint">niente: clic su una strada, la ferrovia, un'isola, un edificio...</div>
+    <div class="row" id="selTypeRow" style="display:none">Tipo <select id="selRtype"><option value="normale">normale (case)</option><option value="negozi">con negozi</option><option value="citta">città (palazzi, semafori)</option></select></div>
+    <div class="row" id="selHRow" style="display:none">Altezza <input id="selH" type="number" min="0.5" max="60" step="0.5" style="width:60px"> m</div>
+    <label class="chk" id="selRingRow" style="display:none"><input type="checkbox" id="selRing"> anello chiuso (senza anse alle estremità)</label>
+    <div class="row" id="selDelRow" style="display:none"><button id="selCut" title="Poi clic sulla linea nel punto da aprire">✂ Taglia / apri</button><button id="selDel">Elimina</button></div></div>
   <h3>Edifici</h3>
   <div class="tools" id="places1"></div>
   <div class="row">Negozio <input id="shopName" list="shopList" value="BANCA" size="11"><datalist id="shopList"></datalist></div>
@@ -89,17 +97,22 @@ const P2 = [['palm', 'Palma', '#3fae4a', '🌴'], ['green', 'Albero', '#2f8a3a',
   ['lifeguard', 'Bagnino', '#e8302a', 'B'], ['tower', "Torre dell'acqua", '#9ad0d8', 'T'], ['car', 'Auto', '#ff8a5a', '🚗'], ['spawn', 'Partenza', '#7dff9a', '★']];
 const INFO = {}; for (const p of [...P1, ...P2]) INFO[p[0]] = p;
 const HELP = {
-  select: 'Trascina punti ed elementi per spostarli. Canc elimina il punto o l\'elemento sotto il mouse.',
+  select: 'Trascina punti ed elementi per spostarli. Trascina nel vuoto (o con Maiusc) per disegnare una zona: Canc cancella tutto quello che c\'è dentro. Clic su una linea (strada, ferrovia, pista, bordo di un\'isola) per aggiungere un punto e trascinarlo. Canc elimina il punto o l\'elemento sotto il mouse.',
   erase: 'Clic su un elemento (isola, spiaggia, strada, edificio, albero...) per eliminarlo.',
   island: 'Clic per aggiungere i punti del bordo dell\'isola. Invio o doppio clic per chiudere. Backspace toglie l\'ultimo punto, Esc annulla.',
   beach: 'Disegna la zona di sabbia (dentro un\'isola). Invio o doppio clic per chiudere.',
-  road: 'Clic per i punti della strada (curva morbida che passa dai punti). Avvicinandoti a un\'altra strada si aggancia e nasce un incrocio. Sull\'acqua il ponte si fa da solo. Invio o doppio clic per finire.',
-  rail: 'Una sola linea a doppio binario: alle due estremità nasce da sola un\'ansa con la stazione. Disegnarne una nuova sostituisce la vecchia. Invio per finire.',
+  hill: 'Montagna: disegna il contorno (Invio o doppio clic per chiudere). Sale dolce fino alla cima; sopra i 18 m c\'è la neve. Le strade che la attraversano salgono con pendenza dolce (serpentine = strada panoramica).',
+  block: 'Blocco: altopiano con pareti ripide e cima piatta. Disegna il contorno; una strada che ci sale crea la sua rampa.',
+  road: 'Clic per i punti della strada (curva morbida che passa dai punti). Clic su un punto qualsiasi di una strada esistente: si aggancia lì e nasce un incrocio (nuova uscita). Sull\'acqua il ponte si fa da solo. Invio o doppio clic per finire.',
+  rail: 'Linea a doppio binario: a ogni estremità nasce da sola un\'ansa con le stazioni (cerchio tratteggiato), oppure selezionala e spunta "anello chiuso". Partendo dall\'estremità di una linea la prolunghi; altrove nasce una linea nuova con il suo treno (altre uscite dall\'isola). Con Sposta → ✂ Taglia apri un anello o dividi una linea. Invio per finire.',
   track: 'Anello chiuso della pista da rally (terra battuta, salti, dune, tribune). Invio per chiudere.',
   place: 'Clic per posare. Gli edifici si mettono sulla strada più vicina (entro 40 m), girati verso la strada. R ruota l\'auto.',
 };
 let map, tool = 'select', placeKind = null, cur = null, hist = [], view = { x: 40, z: -20, s: 1.6 }, mouse = { x: 0, z: 0, sx: 0, sy: 0 }, drag = null, pan = null, carRot = 0;
-const blank = () => ({ name: $('name').value, islands: [], beaches: [], roads: [], rail: [], track: [], places: [], auto: { buildings: true, trees: true, treeCount: 300, beach: true, boats: true } });
+// vecchie mappe: una sola ferrovia in "rail" → elenco di linee
+const norm = m => { m.hills ||= []; m.blocks ||= []; if (!(m.rails || []).length) m.rails = (m.rail || []).length > 1 ? [{ pts: m.rail, closed: !!m.railClosed }] : []; delete m.rail; delete m.railClosed; return m; };
+const railDrawn = r => r.closed && r.pts.length > 2 ? closedSpline(r.pts) : spline(r.pts);
+const blank = () => ({ name: $('name').value, islands: [], beaches: [], roads: [], rails: [], track: [], hills: [], blocks: [], places: [], auto: { buildings: true, trees: true, treeCount: 300, beach: true, boats: true } });
 
 // ------------------------------------------------ curve (le stesse del generatore)
 function spline(ctrl, step = 3) {
@@ -116,7 +129,7 @@ function closedSpline(ctrl) { const n = ctrl.length; if (n < 3) return ctrl; con
 function smooth(poly, n = 2) { for (let k = 0; k < n; k++) { const o = []; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; o.push([a[0] * .75 + b[0] * .25, a[1] * .75 + b[1] * .25], [a[0] * .25 + b[0] * .75, a[1] * .25 + b[1] * .75]); } poly = o; } return poly; }
 const segDist = (p, a, b) => { const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz; let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / l2 : 0; t = Math.max(0, Math.min(1, t)); return [Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dz * t), t, [a[0] + dx * t, a[1] + dz * t]]; };
 const pointIn = (poly, x, z) => { let ins = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) ins = !ins; } return ins; };
-const onLand = (x, z) => map.islands.some(i => i.pts.length > 2 && pointIn(smooth(i.pts), x, z));
+const onLand = (x, z) => map.islands.some(i => i.pts.length > 2 && pointIn(smooth(i.pts, i.smooth ?? 2), x, z));
 function roadDist(x, z) { let d = 1e9; for (const r of map.roads) { const sp = spline(r.pts); for (let i = 1; i < sp.length; i++) d = Math.min(d, segDist([x, z], sp[i - 1], sp[i])[0]); } return d; }
 
 // ------------------------------------------------ vista
@@ -133,19 +146,33 @@ function draw() {
   for (const [stepM, col] of [[10, 'rgba(255,255,255,.05)'], [50, 'rgba(255,255,255,.12)']]) { if (stepM * view.s < 6) continue; cx.strokeStyle = col; cx.lineWidth = 1; cx.beginPath();
     for (let x = Math.ceil(x0 / stepM) * stepM; x < x1; x += stepM) { const [a] = W2S(x, 0); cx.moveTo(a, 0); cx.lineTo(a, h); }
     for (let z = Math.ceil(z0 / stepM) * stepM; z < z1; z += stepM) { const [, b] = W2S(0, z); cx.moveTo(0, b); cx.lineTo(w, b); } cx.stroke(); }
-  for (const isl of map.islands) { if (isl.pts.length < 3) continue; const sp = smooth(isl.pts); line(sp, true); cx.fillStyle = '#e8d49a'; cx.fill(); cx.strokeStyle = '#e8d49a'; cx.lineWidth = 3 * view.s; cx.stroke(); cx.fillStyle = '#5f9a45'; cx.fill(); }
+  for (const isl of map.islands) { if (isl.pts.length < 3) continue; const sp = smooth(isl.pts, isl.smooth ?? 2); line(sp, true); cx.fillStyle = '#e8d49a'; cx.fill(); cx.strokeStyle = '#e8d49a'; cx.lineWidth = 3 * view.s; cx.stroke(); cx.fillStyle = '#5f9a45'; cx.fill(); }
   for (const b of map.beaches) { if (b.pts.length < 3) continue; line(b.pts, true); cx.fillStyle = '#e8d49a'; cx.fill(); }
+  // rilievi: montagne (curve di livello) e blocchi (pareti scure), con l'altezza scritta
+  const relief = (o, hill) => { if (o.pts.length < 3) return; const pts = hill ? smooth(o.pts, 2) : o.pts, n = pts.length, c = pts.reduce((a, p) => [a[0] + p[0] / n, a[1] + p[1] / n], [0, 0]);
+    const k = Math.min(1, (o.h || 1) / 30);
+    if (hill) for (let s = 0; s < 4; s++) { const f = 1 - s * 0.24; line(pts.map(p => [c[0] + (p[0] - c[0]) * f, c[1] + (p[1] - c[1]) * f]), true); cx.fillStyle = s === 3 && o.h >= 18 ? 'rgba(244,246,248,.9)' : `rgba(${110 + s * 12},${120 - s * 6 - k * 30},${70 + s * 8},.55)`; cx.fill(); cx.strokeStyle = 'rgba(40,30,20,.35)'; cx.lineWidth = 1; cx.stroke(); }
+    else { line(pts, true); cx.fillStyle = `rgba(${150 - k * 40},${140 - k * 40},${125 - k * 40},.8)`; cx.fill(); cx.strokeStyle = '#3d3830'; cx.lineWidth = Math.max(2, 1.2 * view.s); cx.stroke(); }
+    const [a, b] = W2S(c[0], c[1]); cx.font = 'bold 12px Segoe UI'; cx.textAlign = 'center'; cx.fillStyle = '#fff'; cx.strokeStyle = '#1b1c22'; cx.lineWidth = 3; const tx = (hill ? '▲ ' : '▙ ') + (o.h || 0) + ' m'; cx.strokeText(tx, a, b); cx.fillText(tx, a, b); };
+  for (const o of map.blocks) relief(o, false);
+  for (const o of map.hills) relief(o, true);
   if (map.track.length > 2) { const sp = closedSpline(map.track); line(sp, true); cx.strokeStyle = '#b48a5a'; cx.lineWidth = TW * 2 * view.s; cx.lineJoin = 'round'; cx.stroke(); }
   // strade: marciapiede, asfalto, linea di mezzo; colore del bordo = tipo
   const rs = map.roads.map(r => [r, spline(r.pts)]);
-  for (const [r, sp] of rs) { line(sp); cx.lineJoin = cx.lineCap = 'round'; cx.strokeStyle = r.type === 'citta' ? '#b7a2e0' : r.type === 'negozi' ? '#e6c48c' : '#c9c4b6'; cx.lineWidth = (RW + SW) * 2 * view.s; cx.stroke(); }
+  for (const [r, sp] of rs) { line(sp); cx.lineJoin = cx.lineCap = 'round'; cx.strokeStyle = r.elev ? '#ff9a4a' : r.type === 'citta' ? '#b7a2e0' : r.type === 'negozi' ? '#e6c48c' : '#c9c4b6'; cx.lineWidth = (RW + SW) * 2 * view.s; cx.stroke(); }
   for (const [r, sp] of rs) { line(sp); cx.strokeStyle = '#4b4e57'; cx.lineWidth = RW * 2 * view.s; cx.stroke(); }
   for (const [r, sp] of rs) { line(sp); cx.setLineDash([2 * view.s, 2 * view.s]); cx.strokeStyle = '#eeeae0'; cx.lineWidth = Math.max(1, 0.25 * view.s); cx.stroke(); cx.setLineDash([]); }
-  if (map.rail.length > 1) { const sp = spline(map.rail); for (const off of [-2.2, 2.2]) { const o = sp.map((p, i) => { const a = sp[Math.max(0, i - 1)], b = sp[Math.min(sp.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [p[0] - dz / l * off, p[1] + dx / l * off]; }); line(o); cx.strokeStyle = '#8f877c'; cx.lineWidth = 2.4 * view.s; cx.stroke(); line(o); cx.setLineDash([0.4 * view.s, 0.8 * view.s]); cx.strokeStyle = '#5a4030'; cx.lineWidth = 2 * view.s; cx.stroke(); cx.setLineDash([]); } }
+  for (const r of map.rails) { if (r.pts.length < 2) continue; const sp = railDrawn(r);
+    for (const off of [-2.2, 2.2]) { const o = sp.map((p, i) => { const a = sp[Math.max(0, i - 1)], b = sp[Math.min(sp.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [p[0] - dz / l * off, p[1] + dx / l * off]; }); line(o, r.closed); cx.strokeStyle = '#8f877c'; cx.lineWidth = 2.4 * view.s; cx.stroke(); line(o, r.closed); cx.setLineDash([0.4 * view.s, 0.8 * view.s]); cx.strokeStyle = '#5a4030'; cx.lineWidth = 2 * view.s; cx.stroke(); cx.setLineDash([]); }
+    if (!r.closed) for (const [e, f] of [[sp[sp.length - 1], sp[sp.length - 2]], [sp[0], sp[1]]]) { const dx = e[0] - f[0], dz = e[1] - f[1], l = Math.hypot(dx, dz) || 1, c = [e[0] + dx / l * 18, e[1] + dz / l * 18], [a, b] = W2S(c[0], c[1]);   // ansa automatica alle estremità
+      cx.beginPath(); cx.arc(a, b, 12 * view.s, 0, 7); cx.setLineDash([4, 4]); cx.strokeStyle = 'rgba(90,64,48,.9)'; cx.lineWidth = 2; cx.stroke(); cx.setLineDash([]); } }
   // punti di controllo
   const dot = (p, col, r = 4) => { const [a, b] = W2S(p[0], p[1]); cx.fillStyle = col; cx.beginPath(); cx.arc(a, b, r, 0, 7); cx.fill(); };
-  if (tool === 'select' || tool === 'road' || tool === 'erase') { for (const r of map.roads) r.pts.forEach(p => dot(p, '#ffffff', 3)); }
-  if (tool === 'select') { for (const i of map.islands) i.pts.forEach(p => dot(p, '#2f5f20', 3.5)); for (const b of map.beaches) b.pts.forEach(p => dot(p, '#c8a450', 3)); map.rail.forEach(p => dot(p, '#5a4030', 3.5)); map.track.forEach(p => dot(p, '#7a5636', 3.5)); }
+  if (tool === 'road') { for (const r of map.roads) r.pts.forEach(p => dot(p, '#ffffff', 3)); }
+  // elemento selezionato: contorno giallo e punti grandi da trascinare
+  const sd = selDrawn();
+  if (sd) { line(sd.pts, sd.closed); cx.strokeStyle = 'rgba(255,225,74,.9)'; cx.lineWidth = 3; cx.setLineDash([]); cx.stroke();
+    const pts = selPts(), r = 6; pts.forEach((p, i) => { const [a, b] = W2S(p[0], p[1]); cx.fillStyle = (i === 0 || i === pts.length - 1) && !sd.closed ? '#ff8a3a' : '#ffe14a'; cx.strokeStyle = '#1b1c22'; cx.lineWidth = 2; cx.fillRect(a - r, b - r, r * 2, r * 2); cx.strokeRect(a - r, b - r, r * 2, r * 2); }); }
   // elementi posati
   cx.textAlign = 'center'; cx.textBaseline = 'middle';
   for (const p of map.places) {
@@ -162,13 +189,18 @@ function draw() {
     if (cur.tool === 'road' || cur.tool === 'rail') { const sp = spline(pts); line(sp); cx.strokeStyle = cur.tool === 'rail' ? 'rgba(90,64,48,.8)' : 'rgba(75,78,87,.8)'; cx.lineWidth = (cur.tool === 'rail' ? 6.8 : RW * 2) * view.s; cx.stroke(); }
     line(pts, cur.tool !== 'road' && cur.tool !== 'rail'); cx.strokeStyle = '#ffe14a'; cx.lineWidth = 2; cx.setLineDash([6, 4]); cx.stroke(); cx.setLineDash([]); cur.pts.forEach(p => dot(p, '#ffe14a', 4)); }
   if (snapHint) dot(snapHint, '#ff4fd8', 6);
+  // zona: rettangolo e cose che verranno cancellate
+  const zr = box || (sel && sel.k === 'zone' ? sel : null);
+  if (zr) { const [a, b] = W2S(zr.x0, zr.z0), [c, d] = W2S(zr.x1, zr.z1); cx.fillStyle = 'rgba(255,80,80,.12)'; cx.fillRect(a, b, c - a, d - b); cx.strokeStyle = '#ff5050'; cx.lineWidth = 2; cx.setLineDash([8, 5]); cx.strokeRect(a, b, c - a, d - b); cx.setLineDash([]);
+    const z = zoneContent(zr); for (const p of z.places) { const [u, v] = W2S(p.x, p.z); cx.strokeStyle = '#ff5050'; cx.lineWidth = 3; cx.beginPath(); cx.arc(u, v, 9, 0, 7); cx.stroke(); }
+    for (const q of z.points) { const [u, v] = W2S(q[0], q[1]); cx.fillStyle = '#ff5050'; cx.fillRect(u - 4, v - 4, 8, 8); } }
   // scala
   cx.fillStyle = '#fff'; cx.font = '12px Segoe UI'; const m = view.s > 3 ? 10 : view.s > 0.6 ? 50 : 200; cx.fillRect(14, h - 20, m * view.s, 3); cx.textAlign = 'left'; cx.fillText(m + ' m', 16 + m * view.s + 6, h - 18);
   stats();
 }
 function stats() {
   const n = k => map.places.filter(p => p.kind === k).length;
-  $('stat').textContent = `${map.islands.length} isole · ${map.roads.length} strade · ${map.rail.length > 1 ? 'ferrovia sì' : 'niente ferrovia'} · ${map.track.length > 2 ? 'pista sì' : 'niente pista'} · ${map.places.length} elementi`;
+  $('stat').textContent = `${map.islands.length} isole · ${map.roads.length} strade · ${map.rails.length ? map.rails.length + (map.rails.length > 1 ? ' linee ferroviarie' : ' linea ferroviaria') : 'niente ferrovia'} · ${map.track.length > 2 ? 'pista sì' : 'niente pista'}${map.hills.length + map.blocks.length ? ' · ' + map.hills.length + ' montagne, ' + map.blocks.length + ' blocchi' : ''} · ${map.places.length} elementi`;
   const w = [];
   if (!map.islands.length) w.push('Disegna almeno un\'isola.');
   if (!map.roads.length) w.push('Servono strade: le auto e i negozi le usano.');
@@ -181,23 +213,32 @@ function stats() {
 
 // ------------------------------------------------ strumenti
 function setTool(t, kind) {
-  if (cur) finish(); tool = t; placeKind = kind || null;
-  document.querySelectorAll('button[data-t],button[data-k]').forEach(b => b.classList.toggle('on', (b.dataset.t && b.dataset.t === t) || (b.dataset.k && b.dataset.k === kind && t === 'place')));
-  $('help').textContent = HELP[t] || ''; draw();
+  if (cur) finish(); tool = t; if (t !== 'select') { sel = null; selPanel(); } placeKind = kind || null;
+  document.querySelectorAll('button[data-t],button[data-k]').forEach(b => b.classList.toggle('on', !!((b.dataset.t && b.dataset.t === t) || (b.dataset.k && b.dataset.k === kind && t === 'place'))));
+  $('help').textContent = HELP[t] || ''; $('reliefRow').style.display = t === 'hill' || t === 'block' ? '' : 'none';
+  if (t === 'hill' && +$('reliefH').value < 8) $('reliefH').value = 20; if (t === 'block' && +$('reliefH').value > 15) $('reliefH').value = 5;
+  draw();
 }
 function snapshot() { hist.push(JSON.stringify(map)); if (hist.length > 80) hist.shift(); save(true); }
-function undo() { if (cur) { cur = null; return draw(); } if (hist.length) { map = JSON.parse(hist.pop()); syncAuto(); draw(); save(true); } }
+function undo() { sel = null; selPanel(); if (cur) { cur = null; return draw(); } if (hist.length) { map = norm(JSON.parse(hist.pop())); syncAuto(); draw(); save(true); } }
 let snapHint = null;
 function roadSnap(x, z, exclude) {                               // aggancio a un punto o a un tratto di un'altra strada → incrocio
   const tol = Math.max(3, 10 / view.s);
   let best = null, bd = tol;
   for (const r of map.roads) { if (r === exclude) continue; for (const p of r.pts) { const d = Math.hypot(p[0] - x, p[1] - z); if (d < bd) { bd = d; best = { p }; } } }
   if (best) return best;
-  for (const r of map.roads) { if (r === exclude) continue; for (let i = 1; i < r.pts.length; i++) { const [d, t, q] = segDist([x, z], r.pts[i - 1], r.pts[i]); if (d < bd && t > 0.02 && t < 0.98) { bd = d; best = { p: q, road: r, at: i }; } } }
+  for (const r of map.roads) { if (r === exclude) continue; const sp = spline(r.pts);      // in qualsiasi punto della strada disegnata (anche in curva)
+    for (let i = 1; i < sp.length; i++) { const [d, , q] = segDist([x, z], sp[i - 1], sp[i]); if (d < bd) { bd = d; best = { p: q, road: r }; } } }
+  if (best && best.road) { const pts = best.road.pts; let bi = 0, b2 = 1e9; for (let i = 1; i < pts.length; i++) { const d = segDist(best.p, pts[i - 1], pts[i])[0]; if (d < b2) { b2 = d; bi = i; } } best.at = bi; }
   return best;
 }
 function addPoint(x, z) {
-  if (!cur) cur = { tool, pts: [] };
+  if (!cur) { cur = { tool, pts: [] };
+    if (tool === 'rail') for (const r of map.rails) {            // si parte da un'estremità di una linea aperta: la si prolunga
+      if (r.closed) continue; const tol = Math.max(4, 12 / view.s), a = r.pts[0], b = r.pts[r.pts.length - 1];
+      if (Math.hypot(b[0] - x, b[1] - z) < tol) { cur.extend = 'end'; cur.rail = r; cur.pts.push(b.slice()); msg('Prolungo la linea'); return; }
+      if (Math.hypot(a[0] - x, a[1] - z) < tol) { cur.extend = 'start'; cur.rail = r; cur.pts.push(a.slice()); msg('Prolungo la linea'); return; }
+    } }
   if (tool === 'road') { const s = roadSnap(x, z, null); if (s) { if (s.road) { snapshot(); s.road.pts.splice(s.at, 0, [round(s.p[0]), round(s.p[1])]); } x = s.p[0]; z = s.p[1]; } }
   const last = cur.pts[cur.pts.length - 1];
   if (last && Math.hypot(last[0] - x, last[1] - z) < 0.5) return;
@@ -206,39 +247,156 @@ function addPoint(x, z) {
 const round = v => Math.round(v * 10) / 10;
 function finish() {
   if (!cur) return; const c = cur; cur = null;
-  const need = { island: 3, beach: 3, track: 3, road: 2, rail: 2 }[c.tool];
+  const need = { island: 3, beach: 3, track: 3, road: 2, rail: 2, hill: 3, block: 3 }[c.tool];
   if (c.pts.length < need) return draw();
   snapshot();
   if (c.tool === 'island') map.islands.push({ pts: c.pts });
   else if (c.tool === 'beach') map.beaches.push({ pts: c.pts });
+  else if (c.tool === 'hill' || c.tool === 'block') { map[c.tool === 'hill' ? 'hills' : 'blocks'].push({ pts: c.pts, h: Math.max(0.5, +$('reliefH').value || (c.tool === 'hill' ? 20 : 5)) }); sel = { k: c.tool, i: map[c.tool === 'hill' ? 'hills' : 'blocks'].length - 1 }; }
   else if (c.tool === 'road') map.roads.push({ type: $('rtype').value, pts: c.pts });
-  else if (c.tool === 'rail') map.rail = c.pts;
+  else if (c.tool === 'rail') { if (c.rail) c.rail.pts = c.extend === 'end' ? [...c.rail.pts, ...c.pts.slice(1)] : [...c.pts.slice(1).reverse(), ...c.rail.pts]; else map.rails.push({ pts: c.pts, closed: false }); }
   else if (c.tool === 'track') map.track = c.pts;
   draw(); save(true);
 }
 // cosa c'è sotto il mouse
-function hit(x, z) {
-  const tol = 8 / view.s;
+function hit(x, z, noVert) {
+  const tol = noVert ? -1 : 8 / view.s;
   for (let i = map.places.length - 1; i >= 0; i--) { const p = map.places[i], big = !['palm', 'green', 'red', 'pink', 'bush', 'car'].includes(p.kind); if (Math.hypot(p.x - x, p.z - z) < (big ? Math.max(5, 7 / view.s) : Math.max(1.5, 5 / view.s))) return { place: p }; }
-  const lists = [['roads', map.roads.map(r => r.pts)], ['islands', map.islands.map(i => i.pts)], ['beaches', map.beaches.map(b => b.pts)], ['rail', [map.rail]], ['track', [map.track]]];
+  const lists = [['roads', map.roads.map(r => r.pts)], ['islands', map.islands.map(i => i.pts)], ['beaches', map.beaches.map(b => b.pts)], ['rails', map.rails.map(r => r.pts)], ['track', [map.track]], ['hills', map.hills.map(o => o.pts)], ['blocks', map.blocks.map(o => o.pts)]];
   for (const [k, arr] of lists) arr.forEach((pts, oi) => pts.forEach((p, pi) => { if (Math.hypot(p[0] - x, p[1] - z) < tol && !hit.r) hit.r = { vert: { k, oi, pi, p } }; }));
   if (hit.r) { const r = hit.r; hit.r = null; return r; }
   for (const [ri, r] of map.roads.entries()) { const sp = spline(r.pts); for (let i = 1; i < sp.length; i++) if (segDist([x, z], sp[i - 1], sp[i])[0] < RW + 1) return { road: ri }; }
-  if (map.rail.length > 1) { const sp = spline(map.rail); for (let i = 1; i < sp.length; i++) if (segDist([x, z], sp[i - 1], sp[i])[0] < 4) return { rail: true }; }
+  for (const [ri, r] of map.rails.entries()) { const sp = railDrawn(r); for (let i = 1; i < sp.length; i++) if (segDist([x, z], sp[i - 1], sp[i])[0] < 4) return { rail: ri }; }
   if (map.track.length > 2) { const sp = closedSpline(map.track); for (let i = 1; i < sp.length; i++) if (segDist([x, z], sp[i - 1], sp[i])[0] < TW) return { track: true }; }
+  for (let i = map.hills.length - 1; i >= 0; i--) if (pointIn(smooth(map.hills[i].pts, 2), x, z)) return { hill: i };
+  for (let i = map.blocks.length - 1; i >= 0; i--) if (pointIn(map.blocks[i].pts, x, z)) return { block: i };
   for (let i = map.beaches.length - 1; i >= 0; i--) if (pointIn(map.beaches[i].pts, x, z)) return { beach: i };
-  for (let i = map.islands.length - 1; i >= 0; i--) if (pointIn(smooth(map.islands[i].pts), x, z)) return { island: i };
+  for (let i = map.islands.length - 1; i >= 0; i--) if (pointIn(smooth(map.islands[i].pts, map.islands[i].smooth ?? 2), x, z)) return { island: i };
+  return null;
+}
+// ------------------------------------------------ selezione
+let sel = null;
+// ------------------------------------------------ zona (rettangolo): cancella tutto quello che c'è dentro
+let box = null, boxStart = null;
+const inZone = (zr, x, z) => x >= zr.x0 && x <= zr.x1 && z >= zr.z0 && z <= zr.z1;
+function zoneContent(zr) {
+  const places = map.places.filter(p => inZone(zr, p.x, p.z)), points = [];
+  for (const r of [...map.roads, ...map.rails]) for (const q of r.pts) if (inZone(zr, q[0], q[1])) points.push(q);
+  const whole = a => a.filter(o => o.pts.length && o.pts.every(q => inZone(zr, q[0], q[1])));
+  const islands = whole(map.islands), beaches = whole(map.beaches), track = map.track.length > 2 && map.track.every(q => inZone(zr, q[0], q[1]));
+  const reliefs = [...whole(map.hills), ...whole(map.blocks)];
+  return { places, points, islands, beaches, track, reliefs };
+}
+// una linea (strada o ferrovia) senza i punti dentro la zona e senza i tratti che la attraversano: restano i pezzi fuori
+const segHit = (zr, a, b) => { for (let t = 0; t <= 1.0001; t += 0.05) if (inZone(zr, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)) return true; return false; };
+function splitOut(o, zr, closed) {
+  let pts = o.pts; const n = pts.length;
+  if (closed) { let k = -1; for (let i = 0; i < n; i++) if (segHit(zr, pts[i], pts[(i + 1) % n])) { k = i; break; } if (k < 0) return [o]; pts = [...pts.slice(k + 1), ...pts.slice(0, k + 1)]; }
+  else if (!pts.some((q, i) => i < n - 1 && segHit(zr, q, pts[i + 1]))) return [o];
+  const out = []; let run = []; const flush = () => { if (run.length > 1) out.push(run); run = []; };
+  for (let i = 0; i < pts.length; i++) { const q = pts[i]; if (inZone(zr, q[0], q[1])) { flush(); continue; }
+    run.push(q); if (i < pts.length - 1 && segHit(zr, q, pts[i + 1])) flush(); }
+  flush();
+  return out.map(p => ({ ...o, pts: p, ...(closed ? { closed: false } : {}) }));
+}
+function zoneDelete(zr) {
+  const z = zoneContent(zr); snapshot();
+  map.places = map.places.filter(p => !z.places.includes(p));
+  map.roads = map.roads.flatMap(r => splitOut(r, zr, false));
+  map.rails = map.rails.flatMap(r => splitOut(r, zr, !!r.closed));
+  map.islands = map.islands.filter(i => !z.islands.includes(i)); map.beaches = map.beaches.filter(b => !z.beaches.includes(b));
+  map.hills = map.hills.filter(o => !z.reliefs.includes(o)); map.blocks = map.blocks.filter(o => !z.reliefs.includes(o));
+  if (z.track) map.track = [];
+  sel = null; selPanel(); draw(); save(true);
+  msg(`Cancellati: ${z.places.length} elementi, ${z.points.length} punti di strade/ferrovie, ${z.islands.length} isole, ${z.beaches.length} spiagge, ${z.reliefs.length} rilievi${z.track ? ', la pista' : ''}`);
+}
+function selPts() { if (!sel) return null; const o = sel.k === 'road' ? map.roads[sel.i] : sel.k === 'island' ? map.islands[sel.i] : sel.k === 'beach' ? map.beaches[sel.i] : sel.k === 'hill' ? map.hills[sel.i] : sel.k === 'block' ? map.blocks[sel.i] : null;
+  if (o) return o.pts; if (sel.k === 'rail') return map.rails[sel.i]?.pts || null; if (sel.k === 'track') return map.track.length > 2 ? map.track : null; return null; }
+function selDrawn() { const pts = selPts(); if (!pts) return null;
+  if (sel.k === 'road') return { pts: spline(pts), closed: false, maxD: RW + 0.5 };
+  if (sel.k === 'rail') { const r = map.rails[sel.i]; return { pts: railDrawn(r), closed: !!r.closed, maxD: 3.5 }; }
+  if (sel.k === 'track') return { pts: closedSpline(pts), closed: true, maxD: TW };
+  if (sel.k === 'island') return { pts: smooth(pts, map.islands[sel.i].smooth ?? 2), closed: true, maxD: Math.max(2, 8 / view.s) + 2 };
+  if (sel.k === 'hill') return { pts: smooth(pts, 2), closed: true, maxD: Math.max(2, 8 / view.s) + 2 };
+  return { pts, closed: true, maxD: Math.max(2, 8 / view.s) }; }
+function selVertex(x, z) { const pts = selPts(); if (!pts) return -1; let vi = -1, bd = Math.max(1.5, 10 / view.s); pts.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - z); if (d < bd) { bd = d; vi = i; } }); return vi; }
+function pick(x, z) { const h = hit(x, z, true); if (!h) return null;
+  if (h.place) return { k: 'place', p: h.place }; if (h.road !== undefined) return { k: 'road', i: h.road }; if (h.rail !== undefined) return { k: 'rail', i: h.rail }; if (h.track) return { k: 'track' };
+  if (h.beach !== undefined) return { k: 'beach', i: h.beach }; if (h.hill !== undefined) return { k: 'hill', i: h.hill }; if (h.block !== undefined) return { k: 'block', i: h.block };
+  if (h.island !== undefined) return { k: 'island', i: h.island }; return null; }
+function selPanel() {
+  const NAMES = { road: 'Strada', rail: 'Ferrovia', track: 'Pista rally', island: 'Isola', beach: 'Spiaggia', hill: 'Montagna', block: 'Blocco' };
+  let t = 'niente: clic su una strada, la ferrovia, un\'isola, un edificio...';
+  if (sel && sel.k === 'place') { const inf = INFO[sel.p.kind]; t = (inf ? inf[1] : 'Negozio ' + (sel.p.name || sel.p.kind)) + ' — trascinalo per spostarlo'; }
+  else if (sel && sel.k === 'zone') { const z = zoneContent(sel); t = `Zona: ${z.places.length} elementi, ${z.points.length} punti di strade/ferrovie (tagliate al bordo), ${z.islands.length} isole, ${z.beaches.length} spiagge, ${z.reliefs.length} rilievi${z.track ? ', la pista' : ''}. Canc o "Elimina" per cancellare tutto.`; }
+  else if (sel && selPts()) t = NAMES[sel.k] + ' (' + selPts().length + ' punti) — trascina i quadratini; clic sulla linea per un punto nuovo; Canc su un quadratino lo toglie';
+  $('selTypeRow').style.display = sel && sel.k === 'road' ? '' : 'none'; if (sel && sel.k === 'road') $('selRtype').value = map.roads[sel.i].type || 'normale';
+  $('selDelRow').style.display = sel ? '' : 'none';
+  const rel = sel && (sel.k === 'hill' || sel.k === 'block') ? map[sel.k === 'hill' ? 'hills' : 'blocks'][sel.i] : null; $('selHRow').style.display = rel ? '' : 'none'; if (rel) $('selH').value = rel.h;
+  $('selDel').textContent = sel && sel.k === 'zone' ? 'Cancella tutto nella zona' : 'Elimina';
+  $('selCut').style.display = sel && (sel.k === 'road' || sel.k === 'rail') ? '' : 'none';
+  $('selRingRow').style.display = sel && sel.k === 'rail' ? '' : 'none'; if (sel && sel.k === 'rail') $('selRing').checked = !!map.rails[sel.i].closed;
+  if (cutMode) t = '✂ Clic sulla linea gialla nel punto da aprire (Esc per annullare)';
+  $('selInfo').textContent = t;
+}
+function selErase() { if (!sel) return; if (sel.k === 'zone') return zoneDelete(sel); const h = sel.k === 'place' ? { place: sel.p } : sel.k === 'road' ? { road: sel.i } : sel.k === 'rail' ? { rail: sel.i } : sel.k === 'track' ? { track: true } : sel.k === 'beach' ? { beach: sel.i } : sel.k === 'hill' ? { hill: sel.i } : sel.k === 'block' ? { block: sel.i } : { island: sel.i }; sel = null; erase(h); selPanel(); }
+// taglio: un anello si apre in quel punto; una linea aperta si divide in due (il tratto tagliato sparisce)
+let cutMode = false;
+function cutAt(x, z) {
+  cutMode = false; const pts = selPts(); if (!pts) return selPanel();
+  const r = sel.k === 'road' ? map.roads[sel.i] : map.rails[sel.i], closed = sel.k === 'rail' && r.closed;
+  const sd = selDrawn(); let near = 1e9; for (let i = 1; i < sd.pts.length; i++) near = Math.min(near, segDist([x, z], sd.pts[i - 1], sd.pts[i])[0]);
+  if (near > Math.max(6, 14 / view.s)) { msg('Clic lontano dalla linea: taglio annullato'); return selPanel(); }
+  let bi = 0, bd = 1e9; const n = closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < n; i++) { const d = segDist([x, z], pts[i], pts[(i + 1) % pts.length])[0]; if (d < bd) { bd = d; bi = i; } }
+  snapshot();
+  if (closed) { r.pts = [...pts.slice(bi + 1), ...pts.slice(0, bi + 1)]; r.closed = false; msg('Anello aperto: ora le estremità si possono prolungare (strumento Ferrovia)'); }
+  else { const a = pts.slice(0, bi + 1), b = pts.slice(bi + 1), list = sel.k === 'road' ? map.roads : map.rails, idx = list.indexOf(r);
+    list.splice(idx, 1, ...[a, b].filter(q => q.length > 1).map(q => ({ ...r, pts: q })));
+    sel = null; msg(sel === null ? 'Linea aperta in due pezzi' : ''); }
+  selPanel(); draw(); save(true);
+}
+function tryInsert(pts, closed, drawn, maxD, x, z) {
+  if (pts.length < 2) return false;
+  let near = 1e9; for (let i = 1; i < drawn.length; i++) near = Math.min(near, segDist([x, z], drawn[i - 1], drawn[i])[0]);
+  if (closed && drawn.length > 2) near = Math.min(near, segDist([x, z], drawn[drawn.length - 1], drawn[0])[0]);
+  if (near > maxD) return false;
+  let bi = -1, bd = 1e9; const n = closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < n; i++) { const d = segDist([x, z], pts[i], pts[(i + 1) % pts.length])[0]; if (d < bd) { bd = d; bi = i; } }
+  snapshot(); const q = [round(x), round(z)]; q.fresh = true; pts.splice(bi + 1, 0, q); return true;
+}
+// clic su una linea: nuovo punto lì (nel tratto giusto), subito trascinabile
+function insertOnLine(x, z) {
+  const tol = Math.max(2, 8 / view.s), q = [round(x), round(z)];
+  const tryLine = (pts, closed, drawn, maxD) => {
+    if (pts.length < 2) return null;
+    let near = 1e9; for (let i = 1; i < drawn.length; i++) near = Math.min(near, segDist([x, z], drawn[i - 1], drawn[i])[0]);
+    if (closed && drawn.length > 2) near = Math.min(near, segDist([x, z], drawn[drawn.length - 1], drawn[0])[0]);
+    if (near > maxD) return null;
+    let bi = -1, bd = 1e9; const n = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < n; i++) { const d = segDist([x, z], pts[i], pts[(i + 1) % pts.length])[0]; if (d < bd) { bd = d; bi = i; } }
+    snapshot(); pts.splice(bi + 1, 0, q); return q;
+  };
+  for (const r of map.roads) { const res = tryLine(r.pts, false, spline(r.pts), RW + 0.5); if (res) return res; }
+  for (const r of map.rails) { const res = tryLine(r.pts, !!r.closed, railDrawn(r), 3.5); if (res) return res; }
+  if (map.track.length > 2) { const res = tryLine(map.track, true, closedSpline(map.track), TW); if (res) return res; }
+  for (const b of map.beaches) { const res = tryLine(b.pts, true, b.pts, tol); if (res) return res; }
+  for (const i of map.islands) { const res = tryLine(i.pts, true, smooth(i.pts, i.smooth ?? 2), tol + 2); if (res) return res; }
+  for (const o of map.hills) { const res = tryLine(o.pts, true, smooth(o.pts, 2), tol + 2); if (res) return res; }
+  for (const o of map.blocks) { const res = tryLine(o.pts, true, o.pts, tol); if (res) return res; }
   return null;
 }
 function erase(hh) {
   if (!hh) return; snapshot();
   if (hh.place) map.places.splice(map.places.indexOf(hh.place), 1);
   else if (hh.road !== undefined) map.roads.splice(hh.road, 1);
-  else if (hh.rail) map.rail = [];
+  else if (hh.rail !== undefined) map.rails.splice(hh.rail, 1);
   else if (hh.track) map.track = [];
   else if (hh.beach !== undefined) map.beaches.splice(hh.beach, 1);
   else if (hh.island !== undefined) map.islands.splice(hh.island, 1);
-  else if (hh.vert) { const v = hh.vert, arr = v.k === 'rail' ? map.rail : v.k === 'track' ? map.track : map[v.k][v.oi].pts; arr.splice(v.pi, 1); const min = v.k === 'roads' || v.k === 'rail' ? 2 : 3; if (arr.length < min) { if (v.k === 'rail') map.rail = []; else if (v.k === 'track') map.track = []; else map[v.k].splice(v.oi, 1); } }
+  else if (hh.hill !== undefined) map.hills.splice(hh.hill, 1);
+  else if (hh.block !== undefined) map.blocks.splice(hh.block, 1);
+  else if (hh.vert) { const v = hh.vert, arr = v.k === 'track' ? map.track : map[v.k][v.oi].pts; arr.splice(v.pi, 1); const min = v.k === 'roads' || v.k === 'rails' ? 2 : 3; if (arr.length < min) { if (v.k === 'track') map.track = []; else map[v.k].splice(v.oi, 1); } }
   draw(); save(true);
 }
 
@@ -247,10 +405,19 @@ cv.addEventListener('contextmenu', e => e.preventDefault());
 cv.addEventListener('mousedown', e => {
   const [x, z] = S2W(e.offsetX * devicePixelRatio, e.offsetY * devicePixelRatio);
   if (e.button === 1 || e.button === 2 || spaceDown) { pan = { sx: e.clientX, sy: e.clientY, x: view.x, z: view.z }; return; }
-  if (tool === 'select') { const hh = hit(x, z);
-    if (hh && hh.place) { snapshot(); drag = { place: hh.place, dx: hh.place.x - x, dz: hh.place.z - z }; }
-    else if (hh && hh.vert) { snapshot(); const p = hh.vert.p, linked = []; if (hh.vert.k === 'roads') for (const r of map.roads) for (const q of r.pts) if (q !== p && Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.6) linked.push(q); drag = { vert: p, linked }; }
-    return; }
+  if (tool === 'select' && cutMode) { cutAt(x, z); return; }
+  if (tool === 'select') {
+    const pts = selPts();
+    if (pts) {                                                   // prima i punti e la linea dell'elemento già selezionato
+      const vi = selVertex(x, z);
+      if (vi >= 0) { snapshot(); const p = pts[vi], linked = []; if (sel.k === 'road') for (const r of map.roads) for (const q of r.pts) if (q !== p && Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.6) linked.push(q); drag = { vert: p, linked }; return draw(); }
+      const sd = selDrawn(); if (tryInsert(pts, sd.closed, sd.pts, sd.maxD, x, z)) { drag = { vert: pts.find(q => q.fresh), linked: [] }; delete drag.vert.fresh; return draw(); }
+    }
+    const h = pick(x, z);
+    if (!h || h.k === 'island' || h.k === 'beach' || h.k === 'hill' || h.k === 'block' || e.shiftKey) { boxStart = { x, z, cx: e.clientX, cy: e.clientY, h }; return; }   // trascinando nel vuoto: zona
+    sel = h;
+    if (sel && sel.k === 'place') { snapshot(); drag = { place: sel.p, dx: sel.p.x - x, dz: sel.p.z - z }; }
+    selPanel(); return draw(); }
   if (tool === 'erase') return erase(hit(x, z));
   if (tool === 'place') { snapshot(); const p = { kind: placeKind === 'shop' ? 'shop' : placeKind, x: round(x), z: round(z) };
     if (placeKind === 'shop') { const nm = ($('shopName').value || 'NEGOZIO').toUpperCase().trim(); p.kind = nm; p.name = nm; }
@@ -269,19 +436,25 @@ window.addEventListener('mousemove', e => {
   if (pan) { view.x = pan.x - (e.clientX - pan.sx) * devicePixelRatio / view.s; view.z = pan.z - (e.clientY - pan.sy) * devicePixelRatio / view.s; }
   if (drag && drag.place) { drag.place.x = round(mouse.x + drag.dx); drag.place.z = round(mouse.z + drag.dz); }
   if (drag && drag.vert) { for (const q of [drag.vert, ...drag.linked]) { q[0] = round(mouse.x); q[1] = round(mouse.z); } }
+  if (boxStart) box = { x0: Math.min(boxStart.x, mouse.x), z0: Math.min(boxStart.z, mouse.z), x1: Math.max(boxStart.x, mouse.x), z1: Math.max(boxStart.z, mouse.z) };
   snapHint = null; if (tool === 'road') { const s = roadSnap(mouse.x, mouse.z, null); if (s) snapHint = s.p; }
   draw();
 });
-window.addEventListener('mouseup', () => { if (drag) save(true); pan = null; drag = null; });
+window.addEventListener('mouseup', e => {
+  if (boxStart) { const moved = Math.hypot(e.clientX - boxStart.cx, e.clientY - boxStart.cy) > 5;
+    sel = moved && box ? { k: 'zone', ...box } : boxStart.h; boxStart = null; box = null; selPanel(); draw(); }
+  if (drag) save(true); pan = null; drag = null; });
 cv.addEventListener('wheel', e => { e.preventDefault(); const [x, z] = S2W(e.offsetX * devicePixelRatio, e.offsetY * devicePixelRatio), f = Math.exp(-e.deltaY * 0.0015); view.s = Math.min(20, Math.max(0.15, view.s * f)); const [x2, z2] = S2W(e.offsetX * devicePixelRatio, e.offsetY * devicePixelRatio); view.x += x - x2; view.z += z - z2; draw(); }, { passive: false });
 let spaceDown = false;
 window.addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.key === ' ') { spaceDown = true; e.preventDefault(); }
   if (e.key === 'Enter') finish();
-  if (e.key === 'Escape') { cur = null; draw(); }
+  if (e.key === 'Escape') { cur = null; cutMode = false; selPanel(); draw(); }
   if (e.key === 'Backspace' && cur) { cur.pts.pop(); if (!cur.pts.length) cur = null; draw(); e.preventDefault(); }
-  if ((e.key === 'Delete' || (e.key === 'Backspace' && !cur)) && tool === 'select') erase(hit(mouse.x, mouse.z));
+  if ((e.key === 'Delete' || (e.key === 'Backspace' && !cur)) && tool === 'select') {
+    const vi = selVertex(mouse.x, mouse.z), pts = selPts();
+    if (vi >= 0 && pts.length > (sel.k === 'road' || sel.k === 'rail' ? 2 : 3)) { snapshot(); pts.splice(vi, 1); selPanel(); draw(); } else selErase(); e.preventDefault(); }
   if (e.key === 'z' && (e.ctrlKey || e.metaKey)) { undo(); e.preventDefault(); }
   if (e.key === 'r' || e.key === 'R') { carRot += Math.PI / 4; const hh = hit(mouse.x, mouse.z); if (hh && hh.place && hh.place.kind === 'car') { snapshot(); hh.place.rot = round((hh.place.rot || 0) + Math.PI / 4); draw(); } msg('rotazione auto ' + Math.round(carRot * 180 / Math.PI) % 360 + '°'); }
 });
@@ -299,10 +472,15 @@ async function saveServer() {
   if (!r.ok) { alert(j.error); return false; } msg('Salvata: tools/maps/' + name + '.json'); listMaps(); return true;
 }
 async function listMaps() { const l = await (await fetch('/api/maps')).json(); $('open').innerHTML = '<option value="">Apri…</option>' + l.map(n => `<option>${n}</option>`).join(''); }
-$('open').addEventListener('change', async e => { const n = e.target.value; if (!n) return; const r = await fetch('/api/map?name=' + n); if (r.ok) { snapshot(); map = { ...blank(), ...(await r.json()) }; syncAuto(); fit(); msg('Aperta ' + n); } e.target.value = ''; });
+$('open').addEventListener('change', async e => { const n = e.target.value; if (!n) return; const r = await fetch('/api/map?name=' + n); if (r.ok) { snapshot(); map = norm({ ...blank(), ...(await r.json()) }); syncAuto(); fit(); msg('Aperta ' + n); } e.target.value = ''; });
 $('bSave').onclick = saveServer;
 $('bNew').onclick = () => { if (map.islands.length && !confirm('Ricominciare da una mappa vuota?')) return; snapshot(); const n = $('name').value; map = blank(); map.name = n; syncAuto(); draw(); };
 $('bUndo').onclick = undo;
+$('selDel').onclick = selErase;
+$('selCut').onclick = () => { cutMode = true; selPanel(); };
+$('selRing').onchange = () => { if (sel && sel.k === 'rail') { snapshot(); map.rails[sel.i].closed = $('selRing').checked; draw(); save(true); } };
+$('selH').onchange = () => { const rel = sel && (sel.k === 'hill' || sel.k === 'block') ? map[sel.k === 'hill' ? 'hills' : 'blocks'][sel.i] : null; if (rel) { snapshot(); rel.h = Math.max(0.5, Math.min(60, +$('selH').value || rel.h)); draw(); save(true); } };
+$('selRtype').onchange = () => { if (sel && sel.k === 'road') { snapshot(); map.roads[sel.i].type = $('selRtype').value; draw(); } };
 $('bBuild').onclick = async () => {
   if (!await saveServer()) return;
   const log = $('log'); log.classList.add('show'); log.textContent = ''; $('bBuild').disabled = true;
@@ -314,18 +492,10 @@ $('bPlay').onclick = async () => { const r = await fetch('/api/play?name=' + $('
 $('log').addEventListener('dblclick', () => $('log').classList.remove('show'));
 // le isole attuali come punto di partenza
 $('bCopy').onclick = async () => {
-  if (map.islands.length && !confirm('Sostituire la mappa con una copia delle isole attuali?')) return;
-  const c = await (await fetch('/api/reference')).json(); snapshot();
-  const dec = (pts, k) => pts.filter((p, i) => i % k === 0 || i === pts.length - 1).map(p => [round(p[0]), round(p[1])]);
-  map = blank(); map.name = $('name').value;
-  map.islands = c.islands.map(p => ({ pts: dec(p, 8) }));
-  map.roads = c.edges.map(e => { const pts = dec(e[2], 4), mid = e[2][Math.floor(e[2].length / 2)]; return { type: mid[0] < -128 ? 'citta' : 'normale', pts }; });
-  map.track = dec(c.track, 4);
-  const MK = { hospital_door: 'OSPEDALE', police_door: 'POLIZIA', bar_door: 'BAR', armory: 'ARMERIA', hotel_door: 'MOTEL', fruit_shop: 'FRUTTA' };
-  for (const [k, kind] of Object.entries(MK)) if (c.markers[k]) map.places.push({ kind, x: round(c.markers[k].x), z: round(c.markers[k].z) });
-  for (const l of c.labels) if (SHOPS.includes(l.text) && l.x > -128) map.places.push({ kind: l.text, name: l.text, x: round(l.x), z: round(l.z) });
-  if (c.markers.station_A) map.places.push({ kind: 'station', x: round(c.markers.station_A.x), z: round(c.markers.station_A.z) });
-  syncAuto(); fit(); save(true); msg('Copiate le isole attuali (la ferrovia va ridisegnata).');
+  if (map.islands.length && !confirm('Sostituire la mappa con le isole attuali (strade, ferrovia, pista, edifici speciali)?')) return;
+  msg('Carico le isole attuali…'); const r = await fetch('/api/reference'); const c = await r.json(); if (!r.ok) { alert(c.error); return; }
+  snapshot(); const n = $('name').value; map = norm({ ...blank(), ...c }); map.name = n === 'nuova' ? 'isole2' : n;
+  syncAuto(); fit(); save(true); msg('Caricate le isole attuali: modifica strade e ferrovia trascinando i punti, poi Salva e Costruisci.');
 };
 function fit() { const all = [...map.islands.flatMap(i => i.pts), ...map.roads.flatMap(r => r.pts)]; if (!all.length) return draw(); const xs = all.map(p => p[0]), zs = all.map(p => p[1]); view.x = (Math.min(...xs) + Math.max(...xs)) / 2; view.z = (Math.min(...zs) + Math.max(...zs)) / 2; view.s = Math.min(cv.width / (Math.max(...xs) - Math.min(...xs) + 60), cv.height / (Math.max(...zs) - Math.min(...zs) + 60)); draw(); }
 
@@ -334,7 +504,7 @@ document.querySelectorAll('#tools button').forEach(b => b.onclick = () => setToo
 for (const [box, list] of [['places1', P1], ['places2', P2]]) for (const [k, nm, col, ic] of list) { const b = document.createElement('button'); b.dataset.k = k; b.innerHTML = `<i>${ic}</i>${nm}`; b.onclick = () => setTool('place', k); $(box).appendChild(b); }
 $('shopList').innerHTML = SHOPS.map(s => `<option value="${s}">`).join('');
 $('carKind').innerHTML = CARS.map(c => `<option>${c}</option>`).join('');
-try { map = { ...blank(), ...JSON.parse(localStorage.getItem('mapEditor') || 'null') }; } catch { map = blank(); }
+try { map = norm({ ...blank(), ...JSON.parse(localStorage.getItem('mapEditor') || 'null') }); } catch { map = blank(); }
 syncAuto(); window.addEventListener('resize', resize); resize(); setTool('select'); listMaps();
 if (map.islands.length) fit(); else msg('Inizia disegnando un\'isola, poi le strade. Oppure "Copia le isole attuali".');
 </script>

@@ -26,13 +26,21 @@ const PLACES := {
 	"rally": ["PISTA RALLY", Color("#f2a23a"), "R"],
 }
 
+var _places: Dictionary = {}
+
 func setup(m: Node, g: Node) -> void:
 	main = m; game = g
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); mouse_filter = Control.MOUSE_FILTER_IGNORE; visible = false
 	_min = Vector2(1e9, 1e9); _max = Vector2(-1e9, -1e9)
 	for poly in main.city.get("islands", []):
 		for q in poly: _min = _min.min(Vector2(q[0], q[1])); _max = _max.max(Vector2(q[0], q[1]))
-	for key in PLACES:                                     # anche gli idrovolanti ormeggiati al largo
+	_places = PLACES.duplicate(true)                         # stazioni di tutte le linee, col nome scritto sulla stazione
+	for key in main.city.markers:
+		if not (key as String).begins_with("station_"): continue
+		var mk: Dictionary = main.city.markers[key]; var nm := "STAZIONE"; var bd := 15.0
+		for lb in main.city.labels: if (lb.text as String).begins_with("STAZIONE") and Vector2(lb.x - mk.x, lb.z - mk.z).length() < bd: bd = Vector2(lb.x - mk.x, lb.z - mk.z).length(); nm = lb.text
+		_places[key] = [nm, Color("#ffe14a"), "T"]
+	for key in _places:                                     # anche gli idrovolanti ormeggiati al largo
 		if main.city.markers.has(key): var mk: Dictionary = main.city.markers[key]; _min = _min.min(Vector2(mk.x, mk.z)); _max = _max.max(Vector2(mk.x, mk.z))
 	_min -= Vector2(25, 15); _max += Vector2(25, 15)
 
@@ -96,22 +104,23 @@ func _draw() -> void:
 		for q in e[2]: line.append(_to(q[0], q[1]))
 		draw_polyline(line, Color("#8a8c96"), max(1.0, 1.2 * k))
 	# ferrovia
-	var rail: Array = main.city.get("rail", [])
-	if rail.size() > 1:
+	for rail in (main.city.rails if main.city.has("rails") else [main.city.get("rail", [])]):
+		if rail.size() < 2: continue
 		var rp := PackedVector2Array()
 		for q in rail: rp.append(_to(q[0], q[1]))
 		if main.city.get("rail_loop", false): rp.append(rp[0])
 		draw_polyline(rp, Color("#6b4a32"), max(1.5, 2.2 * k))
 		for i in range(0, rp.size() - 1, 2): draw_line(rp[i], rp[i + 1], Color("#d8c8a8"), 1.0)
 	# treno
-	if game.train and not game.train.cars.is_empty():
-		var tc: Vector3 = game.train.cars[0].global_position
+	for trn in game.trains:
+		if trn.cars.is_empty(): continue
+		var tc: Vector3 = trn.cars[0].global_position
 		draw_circle(_to(tc.x, tc.z), 5.0, Color("#d8343a")); draw_circle(_to(tc.x, tc.z), 2.5, Color.WHITE)
 	# luoghi
 	var done: Array[Vector2] = []
-	for key in PLACES:
+	for key in _places:
 		if not main.city.markers.has(key): continue
-		var m: Dictionary = main.city.markers[key]; var info: Array = PLACES[key]
+		var m: Dictionary = main.city.markers[key]; var info: Array = _places[key]
 		var p := _to(m.x, m.z)
 		draw_circle(p, 11.0, Color("#1b1626")); draw_circle(p, 9.0, info[1])
 		var s: String = info[2]

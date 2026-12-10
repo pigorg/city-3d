@@ -28,6 +28,8 @@ var no_sky := false
 var no_lod := false
 var fps_label: Label
 var map_name := ""
+var terr := {}                 # rilievi (montagne e blocchi delle mappe dell'editor): quota per metro
+var terr_h := PackedFloat32Array()
 @export var retro := false  # demo "retro": vista dall'alto a pixel, guida arcade, polizia (scenes/retro.tscn o --retro)
 var retro_game: Node
 
@@ -151,9 +153,19 @@ func _set_night(on: bool) -> void:
 # ---------------------------------------------------------------- città
 func _load_chunks() -> void:
 	var holder := Node3D.new(); holder.name = "City"; add_child(holder)
-	for c in city.chunks:
-		var scn: PackedScene = load(CITY_DIR + c + ".glb")
-		var inst := scn.instantiate(); holder.add_child(inst)
+	_city_holder = holder
+	if retro and not no_lod:                                         # vista dall'alto: si caricano solo i blocchi vicini (vedi _stream_chunks)
+		for c in city.chunks:
+			var p := (c as String).split("_")
+			if p.size() == 3: _stream_all[c] = Vector2((float(p[1]) + 0.5) * 32.0, (float(p[2]) + 0.5) * 32.0)
+			else: _add_chunk(c, load(CITY_DIR + c + ".glb"))
+		var sp: Dictionary = city.markers.spawn
+		_stream_chunks(Vector2(sp.x, sp.z), true)
+		return
+	for c in city.chunks: _add_chunk(c, load(CITY_DIR + c + ".glb"))
+
+func _add_chunk(c: String, scn: PackedScene) -> Node:
+		var inst := scn.instantiate(); _city_holder.add_child(inst)
 		apply_vox_materials(inst)
 		for n in inst.find_children("*", "MeshInstance3D", true, false):
 			var mi := n as MeshInstance3D
@@ -169,6 +181,48 @@ func _load_chunks() -> void:
 			elif c.begins_with("far2_"): mi.visibility_range_begin = MID_DIST; mi.visibility_range_begin_margin = 3.0; mi.visibility_range_end = FAR_DIST; mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			else: mi.visibility_range_end = FAR_DIST
 			if c.begins_with("ground_"): mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		return inst
+
+# ---------------------------------------------------------------- caricamento a blocchi: solo quelli vicini a chi guarda, gli altri si tolgono
+var _city_holder: Node3D
+var _stream_all := {}          # nome del blocco → centro (x, z)
+var _stream_live := {}         # blocchi caricati → nodo
+var _stream_wait := {}         # blocchi in caricamento (in un altro thread)
+var _stream_t := 0.0
+var stream_center_override = null   # interni: si tiene caricato il mondo intorno alla porta
+
+func _stream_radius() -> float:
+	var z: float = retro_game.zoom if retro_game else 1.0
+	return 70.0 * max(z, 1.0) + 45.0
+
+func _stream_chunks(center: Vector2, now := false) -> void:
+	var rad := _stream_radius()
+	for c in _stream_all:
+		var d: float = (_stream_all[c] as Vector2).distance_to(center)
+		if d < rad and not _stream_live.has(c) and not _stream_wait.has(c):
+			if now: _stream_live[c] = _add_chunk(c, load(CITY_DIR + c + ".glb"))
+			else: ResourceLoader.load_threaded_request(CITY_DIR + c + ".glb"); _stream_wait[c] = true
+		elif d > rad + 40.0 and _stream_live.has(c):
+			(_stream_live[c] as Node).queue_free(); _stream_live.erase(c)
+	for c in _stream_wait.keys():
+		var st := ResourceLoader.load_threaded_get_status(CITY_DIR + c + ".glb")
+		if st == ResourceLoader.THREAD_LOAD_LOADED:
+			_stream_wait.erase(c)
+			var scn: PackedScene = ResourceLoader.load_threaded_get(CITY_DIR + c + ".glb")
+			if (_stream_all[c] as Vector2).distance_to(center) < rad + 40.0: _stream_live[c] = _add_chunk(c, scn)
+		elif st != ResourceLoader.THREAD_LOAD_IN_PROGRESS: _stream_wait.erase(c)
+
+func _stream_tick(dt: float) -> void:
+	if _stream_all.is_empty(): return
+	_stream_t -= dt
+	if _stream_t > 0.0 and _stream_wait.is_empty(): return
+	_stream_t = 0.25
+	var p: Vector3
+	if stream_center_override != null: p = stream_center_override
+	elif retro_game and retro_game.cam: p = retro_game.cam_pos
+	elif player: p = player.global_position
+	else: return
+	_stream_chunks(Vector2(p.x, p.z))
 
 ## mare intorno alla città: un grande piano con lo shader dell'acqua, mezzo metro sotto la banchina
 func _make_water() -> void:
@@ -192,6 +246,21 @@ func _make_colliders() -> void:
 			hb.position = cs.position; hb.rotation = cs.rotation; cs.position = Vector3.ZERO; cs.rotation = Vector3.ZERO
 			hb.set_meta("size", sh.size); hb.add_child(cs); body.add_child(hb)
 		else: body.add_child(cs)
+	var t = city.get("terrain")
+	if t is Dictionary:                                  # rilievi: un'unica superficie di collisione a griglia (1 m)
+		terr = t; terr_h.resize(int(t.w) * int(t.h))
+		for i in terr_h.size(): terr_h[i] = float(t.d[i]) / 100.0
+		var hs := HeightMapShape3D.new(); hs.map_width = int(t.w); hs.map_depth = int(t.h); hs.map_data = terr_h
+		var tc := CollisionShape3D.new(); tc.shape = hs; tc.position = Vector3(float(t.x0) + (float(t.w) - 1.0) / 2.0, 0.0, float(t.z0) + (float(t.h) - 1.0) / 2.0)
+		var tb := StaticBody3D.new(); tb.name = "TerrainCollision"; add_child(tb); tb.add_child(tc)   # corpo a parte: insieme alle scatole Jolt lo scarterebbe (troppe sotto-forme)
+
+# quota del terreno (0.5 in piano; sui rilievi interpolata dalla griglia)
+func ground_y(x: float, z: float) -> float:
+	if terr.is_empty(): return 0.5
+	var fx := x - float(terr.x0); var fz := z - float(terr.z0); var i := int(floor(fx)); var j := int(floor(fz)); var w := int(terr.w)
+	if i < 0 or j < 0 or i >= w - 1 or j >= int(terr.h) - 1: return 0.5
+	var u := fx - i; var v := fz - j; var k := i + j * w
+	return max(0.5, terr_h[k] * (1 - u) * (1 - v) + terr_h[k + 1] * u * (1 - v) + terr_h[k + w] * (1 - u) * v + terr_h[k + w + 1] * u * v)
 
 func _make_lights() -> void:
 	for l in city.lights:
@@ -250,6 +319,7 @@ func _spawn_world_life() -> void:
 
 ## quota del terreno in un punto (raggio verso il basso sulle collisioni della città)
 func _ground_at(x: float, z: float) -> float:
+	if not terr.is_empty(): return ground_y(x, z)
 	var q := PhysicsRayQueryParameters3D.create(Vector3(x, 3.0, z), Vector3(x, -5, z))
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	return hit.position.y if hit else 0.5
@@ -259,21 +329,22 @@ func _make_hud() -> void:
 	var layer := CanvasLayer.new(); add_child(layer)
 	fps_label = Label.new(); fps_label.position = Vector2(12, 10); fps_label.add_theme_font_size_override("font_size", 18); layer.add_child(fps_label)
 	var hint := Label.new(); hint.text = tr("ui.hint.move") + "  ·  " + tr("ui.hint.car")
-	if retro: hint.text = "WASD muovi · E sali/scendi · Spazio freno a mano · Shift corri"
+	if retro: hint.text = "WASD muovi · E sali/scendi · Spazio freno a mano · Shift corri · rotella zoom"
 	hint.add_theme_color_override("font_outline_color", Color.BLACK); hint.add_theme_constant_override("outline_size", 6); hint.anchor_top = 1.0; hint.anchor_bottom = 1.0; hint.position = Vector2(12, -36)
 	hint.add_theme_font_size_override("font_size", 16); layer.add_child(hint)
 
 func _process(_dt: float) -> void:
+	_stream_tick(_dt)
 	frames += 1
 	if fps_label and frames % 15 == 0:
 		fps_label.text = "FPS %d · draw call %d" % [Engine.get_frames_per_second(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)]
 	if shot_path != "":
 		if retro and frames % 60 == 0: print("FPS f=%d fps=%d prims=%d" % [frames, Engine.get_frames_per_second(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 		if frames == 2 and not retro: _apply_shot_view()
-		if shot_view in ["step", "drive", "rdrive", "rwanted", "rwalk", "rshop", "rchain", "rbridge", "rtrain", "rcross", "rcity", "rrally", "relev", "rhouse", "rbin", "rloop", "rpier", "rplane", "rcops", "rshow", "rdune", "rjump", "rmap", "rtraffic", "rbeach", "rgrass", "rsigns", "rfield"]: _run_test()
+		if shot_view in ["step", "drive", "rdrive", "rwanted", "rwalk", "rshop", "rchain", "rbridge", "rtrain", "rcross", "rcity", "rrally", "relev", "rhouse", "rbin", "rloop", "rpier", "rplane", "rcops", "rshow", "rdune", "rjump", "rmap", "rtraffic", "rbeach", "rgrass", "rsigns", "rfield", "rhill", "rinside", "rdoor"]: _run_test()
 		var burst := _burst_n()
 		if burst > 0 and frames % 4 == 0 and frames >= 90 and frames < 90 + burst * 4: _save_burst()
-		if frames == {"rchain": 150, "rtrain": 330, "rcross": 250, "rrally": 330, "relev": 300, "rhouse": 340, "rbin": 260, "rloop": 1500, "rpier": 300, "rplane": 110, "rcops": 900, "rshow": 120, "rdune": 200, "rjump": 200, "rmap": 90, "rtraffic": 3000, "rbeach": 200, "rgrass": 170, "rsigns": 90}.get(shot_view, 240): _take_shot()
+		if frames == {"rchain": 150, "rtrain": 330, "rcross": 250, "rrally": 330, "relev": 300, "rhouse": 340, "rbin": 260, "rloop": 1500, "rpier": 300, "rplane": 110, "rcops": 900, "rshow": 120, "rdune": 200, "rjump": 200, "rmap": 90, "rtraffic": 3000, "rbeach": 200, "rgrass": 170, "rsigns": 90, "rhill": 330, "rinside": 200, "rdoor": 140}.get(shot_view, 240): _take_shot()
 
 func _apply_shot_view() -> void:
 	match shot_view:
@@ -301,6 +372,13 @@ func _run_test() -> void:
 		if frames == 150: Input.action_release("jump")
 		if frames == 170: Input.action_release("move_left")
 		if shot_view == "rwanted" and frames == 10: retro_game.crime(3, "")
+		if frames == 100:
+			var cnt := {}
+			for n in get_tree().root.find_children("*", "", true, false):
+				var k: String = n.get_class() + ("/" + (n.get_script() as Script).resource_path.get_file() if n.get_script() else "")
+				cnt[k] = cnt.get(k, 0) + 1
+			var ks := cnt.keys(); ks.sort_custom(func(a, b): return cnt[a] > cnt[b])
+			for k in ks.slice(0, 14): print("NODI ", k, " ", cnt[k])
 		if player.car and frames % 20 == 0: print("RDRIVE f=%d pos=%s v=%.1f slip=%.1f police=%d" % [frames, player.car.global_position, player.car.linear_velocity.length(), player.car.slip, retro_game.police.size()])
 	if shot_view == "rbridge":
 		if frames == 30:
@@ -418,8 +496,53 @@ func _run_test() -> void:
 		for lb in city.labels:
 			if lb.text == want: player.global_position = Vector3(lb.x, 1.0, lb.z) + Vector3(sin(deg_to_rad(20.0)), 0, cos(deg_to_rad(20.0))) * 7.0; break
 		for a in OS.get_cmdline_user_args():
-			if a.begins_with("--at="): var xz := a.substr(5).split(","); player.global_position = Vector3(float(xz[0]), 2.0, float(xz[1]))
+			if a.begins_with("--at="): var xz := a.substr(5).split(","); player.global_position = Vector3(float(xz[0]), ground_y(float(xz[0]), float(xz[1])) + 1.5, float(xz[1]))
 			if a.begins_with("--zoom="): retro_game.zoom = float(a.substr(7))
+	if shot_view == "rsigns" and frames == 80: print("PLAYER ", player.global_position, " terreno ", ground_y(player.global_position.x, player.global_position.z))
+	if shot_view == "rdoor":                     # porta vera: --type=home|office|bar; Marc davanti alla prima porta di quel tipo, poi E
+		var want := "bar"
+		for a in OS.get_cmdline_user_args(): if a.begins_with("--type="): want = a.substr(7)
+		var ig: Interiors = retro_game.interiors
+		if frames == 30:
+			for d in ig.doors:
+				if d.type == want: player.global_position = Vector3(d.x, d.y + 0.2, d.z) + Vector3(sin(d.rot), 0, cos(d.rot)) * 0.6; print("PORTA ", d); break
+		if frames == 60: print("DAVANTI hint=", ig._hint.text); _take_shot_named("_fuori")
+		if frames == 70: ig.on_interact()
+		if frames == 130: print("DENTRO active=", ig.active, " hint=", ig._hint.text)
+	if shot_view == "rinside":                   # interni: --room=home_0 (o office_1, bar_2...) --act=sit|desk|tv|lie|stereo|copier
+		var room := "home_0"; var act := ""
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--room="): room = a.substr(7)
+			if a.begins_with("--act="): act = a.substr(6)
+		var ig: Interiors = retro_game.interiors
+		if frames == 30:
+			var parts := room.split("_"); ig.enter({"type": parts[0], "v": int(parts[1]), "x": player.global_position.x, "y": player.global_position.y, "z": player.global_position.z, "rot": 0.0})
+		if frames == 80 and act != "":
+			for s in ig.R.spots:
+				if s.k == act or (act == "sofa" and s.k == "sit" and s.has("screen")):
+					player.global_position = Interiors.ORIGIN + Vector3(s.x, 0.1, s.z); break
+		if frames == 90 and act != "": print("NEAR ", ig._near.get("k", ""), " hint=", ig._hint.text); ig.on_interact()
+		if frames == 120 and act in ["desk", "sofa"]: ig.on_interact()
+		if frames == 150: print("HINT ", ig._hint.text, " pose=", player.pose)
+	if shot_view == "rhill":                     # rilievi: auto messa sulla strada più vicina a --at=x,z, guida in avanti (sale o scende)
+		if frames == 30:
+			var at := Vector2.ZERO
+			for a in OS.get_cmdline_user_args(): if a.begins_with("--at="): var xz := a.substr(5).split(","); at = Vector2(float(xz[0]), float(xz[1]))
+			var bp: Array = []; var bd := 1e9; var dir := Vector3.FORWARD
+			for e in city.road_graph.edges:
+				var pts: Array = e[2]
+				for i in pts.size() - 1:
+					var d := at.distance_to(Vector2(pts[i][0], pts[i][1]))
+					if d < bd: bd = d; bp = pts[i]; dir = Vector3(pts[i + 1][0] - pts[i][0], 0, pts[i + 1][1] - pts[i][1]).normalized()
+			var best: Node3D = null
+			for c in get_tree().get_nodes_in_group("drivable"):
+				if best == null or c.global_position.distance_to(player.global_position) < best.global_position.distance_to(player.global_position): best = c
+			var y: float = bp[2] if bp.size() > 2 else 0.5
+			best.global_transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), Vector3(bp[0] + dir.z * 2.0, y + 0.8, bp[1] - dir.x * 2.0))
+			player.global_position = best.global_position + Vector3.UP * 0.5; player._try_enter_car()
+		if frames == 45: Input.action_press("move_forward")
+		if frames == 150: Input.action_release("move_forward")
+		if player.car and frames % 15 == 0: print("RHILL f=%d pos=%s terreno=%.2f v=%.1f" % [frames, player.car.global_position, ground_y(player.car.global_position.x, player.car.global_position.z), player.car.linear_velocity.length()])
 	if shot_view == "rmap" and frames == 60: retro_game.map_view.toggle()
 	if shot_view == "rplane":
 		if frames == 20: var m: Dictionary = city.markers.seaplane_dock_A; player.global_position = Vector3(m.x, 0.9, m.z)
@@ -505,6 +628,10 @@ func _save_burst() -> void:
 		var t: Node3D = retro_game.target()
 		var sp: Vector2 = retro_game.cam.unproject_position(t.global_position) * float(retro_game.shrink) + retro_game._vbox.position
 		print("BURST f=%d screen=%d,%d" % [frames, int(sp.x), int(sp.y)])
+
+func _take_shot_named(sfx: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(shot_path.get_basename() + sfx + ".png")
 
 func _take_shot() -> void:
 	await RenderingServer.frame_post_draw

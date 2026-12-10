@@ -36,7 +36,7 @@ func setup(m: Node, g: Node, count: int) -> void:
 		else: pts = [nodes[a], nodes[b]]
 		poly["%d_%d" % [a, b]] = pts
 		var rev: Array[Vector3] = pts.duplicate(); rev.reverse(); poly["%d_%d" % [b, a]] = rev
-	for bp in main.city.get("bumps", []): bumps.append(Vector3(bp.x, 0.5, bp.z))
+	for bp in main.city.get("bumps", []): bumps.append(Vector3(bp.x, main.ground_y(bp.x, bp.z), bp.z))
 	for n in main.city.get("signals", []): _make_signal(int(n))
 	for a in nodes.size(): for b in nbr[a]: segs.append([a, b])
 	segs.shuffle()
@@ -257,7 +257,8 @@ class LaneBrain:
 			if tr.signals.has(b):                                         # semaforo: col rosso (o giallo vicino) si ferma, il resto lo regola la luce
 				var stt: int = tr.signal_state(b, tr.axis_of(tr.dir_in(a, b)))
 				free = stt == 0 or (stt == 1 and near < 6.0 and idx >= pts.size() - 2)
-			if not free and tr.game.train and tr.game.train.on_crossing(pos): free = true    # mai fermi sui binari ad aspettare il verde
+			if not free:                                                  # mai fermi sui binari ad aspettare il verde
+				for trn in tr.game.trains: if trn.on_crossing(pos): free = true
 			if not free: want = 0.0; wait += dt; why = "incrocio/semaforo n%d" % b
 			elif at_end:
 				if (tr.nbr[b] as Array).size() > 2 and not tr.signals.has(b): tr.locks[b] = car; tr.lock_time[b] = Time.get_ticks_msec() / 1000.0
@@ -274,10 +275,10 @@ class LaneBrain:
 		if stuck > 3.0 and gap > 2.5: want = max(want, 3.0)
 		var spd := car.linear_velocity.length()
 		stuck = stuck + dt if spd < 0.5 and gap < 12.0 else (0.0 if spd > 2.0 else stuck)
-		if tr.game.train:
-			var cross: float = tr.game.train.crossing_ahead(car)                     # passaggio a livello chiuso
+		for trn in tr.game.trains:                                           # ogni linea ferroviaria ha i suoi passaggi a livello
+			var cross: float = trn.crossing_ahead(car)                              # passaggio a livello chiuso
 			if cross < 16.0: want = min(want, max(0.0, (cross - 2.5) * 1.2)) if cross > 0.0 else 0.0; why = "sbarre"
-			var any: float = tr.game.train.crossing_ahead(car, true)                 # mai fermi sui binari: se dopo il passaggio c'è coda, si aspetta prima
+			var any: float = trn.crossing_ahead(car, true)                          # mai fermi sui binari: se dopo il passaggio c'è coda, si aspetta prima
 			if any > 0.5 and any < 14.0 and tr.gap_ahead(car, any + 9.0) < any + 7.0: want = min(want, max(0.0, (any - 2.5) * 1.2)); why = "coda dopo binari"
 		var sp := car.linear_velocity.dot(car.global_transform.basis.z)
 		car.throttle = clamp((want - sp) * 0.4, -1.0, 1.0)
@@ -294,7 +295,7 @@ class PoliceBrain:
 	func drive(car: ArcadeCar, dt: float) -> void:
 		var tgt: Node3D = game.target()
 		var tv: Vector3 = tgt.linear_velocity if tgt is RigidBody3D else Vector3.ZERO
-		var aim := tgt.global_position + tv * 0.6
+		var aim := tgt.global_position + tv * 0.3
 		var loc: Vector3 = car.global_transform.affine_inverse() * aim
 		var dist := loc.length()
 		var sp := car.linear_velocity.dot(car.global_transform.basis.z)
@@ -305,7 +306,7 @@ class PoliceBrain:
 		if stuck > 1.5: stuck = 0.0; reverse = 1.2
 		var ang := atan2(loc.x, loc.z)
 		car.steer = clamp(ang * 2.2, -1.0, 1.0)
-		var want := 40.0 if dist > 25.0 else (20.0 if dist > 8.0 else 10.0)
+		var want := 30.0 if dist > 25.0 else (15.0 if dist > 8.0 else 7.0)     # inseguono senza speronare a tutta velocità
 		if game.player_on_foot() and dist < 7.0: want = 0.0
 		if car.has_meta("unloaded") and dist < 28.0: want = 0.0                 # i colleghi sono scesi: l'auto resta lì
 		car.throttle = clamp((want - sp) * 0.3, -1.0, 1.0)

@@ -40,7 +40,27 @@ Case, negozi, alberi, ombrelloni e barche si possono far riempire in automatico.
 - **Salva** scrive `tools/maps/<nome>.json`
 - **Costruisci** genera il mondo in `godot/assets/maps/<nome>/` (1-3 minuti) e lo importa in Godot
 - **Gioca** avvia la demo con quella mappa (a mano: `--map=<nome>` dopo `--`)
-- "Copia le isole attuali" parte dalle isole A, B e C (la ferrovia va ridisegnata)
+- "Carica le isole attuali" porta nell'editor le isole A, B e C con strade, ferrovia, sopraelevata, rotonda, pista ed edifici speciali: si modificano trascinando i punti (clic su una linea = punto nuovo; con Ferrovia, partendo da un'estremità, si prolunga la linea)
+- **Zona**: con Sposta, trascinando nel vuoto (o con Shift) si traccia un rettangolo; Canc o "Cancella tutto nella zona" toglie edifici, alberi, rilievi e i tratti di strade e ferrovie che ci passano
+- **Montagna** e **Blocco** (con l'altezza in metri, modificabile anche dopo dal pannello "Selezionato"): la montagna sale dolce fino alla cima (oltre i 18 m c'è la neve, sui pendii ripidi la roccia),
+  il blocco è un altopiano con pareti ripide. Le strade che li attraversano salgono al massimo del 16% e scavano o riempiono il terreno ai lati: con le serpentine si fanno le strade panoramiche.
+  Incroci, ponti, passaggi a livello e pista rally restano in piano; sui pendii non si costruiscono case in automatico.
+
+Mappa **isole-unite**: le isole di sempre più isola-ale-1 (spostata a est dell'isola B, collegata con due ponti stradali agli incroci di B). Costruzione lunga (~25 minuti).
+
+## Mappe grandi: si carica solo quello che è vicino
+
+Nella vista dall'alto i blocchi del mondo (32 × 32 m) si caricano in sottofondo solo entro ~115 m da chi guarda e si tolgono oltre ~155 m
+(`_stream_chunks` in `main.gd`; dentro un edificio resta caricato il mondo intorno alla porta). Auto parcheggiate e oggetti (bidoni, coni...)
+oltre ~145 m si fermano e spariscono, e si risvegliano a ~115 m (`_sleep_far` in `retro_game.gd`). Su isole-unite: da 5-7 a ~60 FPS.
+
+## Interni
+
+Davanti alla porta di una casa, di un palazzo (uffici) o di un bar compare "E Entra": si entra in una stanza vista in sezione (pareti davanti basse).
+Dentro, con E: sedersi (sedie, sgabelli, divani, poltrone), sdraiarsi sul letto, accendere TV, computer (alla scrivania) e stereo/jukebox (con musichetta),
+fare fotocopie, prendere un caffè o una bibita, ordinare al bancone del bar (€ 3), uscire dalla porta. Seduti: WASD per alzarsi.
+Mobili e stanze (casa, ufficio, bar × 3 varianti) li genera `node tools/vox/interiors.mjs` in `assets/interiors/`; le porte le esporta il generatore delle isole (`doors` in city.json).
+Prova: `--view=rinside --room=home_0|office_1|bar_2 --act=sofa|desk|lie|tv|stereo|copier`.
 
 Senza `MAPFILE` il generatore (`tools/vox/island.mjs`) continua a produrre le isole di sempre in `assets/island/`.
 

@@ -19,14 +19,24 @@ var cam: Camera3D
 var view: SubViewport
 var shrink := 3
 var zoom := 1.0
+var user_zoom := 1.0              # rotella del mouse / tasti + e -: il giocatore sceglie quanto vicino guardare
+var _vk := 0.7                    # vicinanza della vista (a piedi più vicina, in auto si allarga con la velocità)
+const VIEW_FOOT := 0.68
+const VIEW_CAR := 0.84
 var _vbox: SubViewportContainer
 var _margin := 0
+var _shrink0 := 3
 var _water_t := 0.0
 var train: Node3D
+var trains: Array[Node3D] = []
 var weapons: Node3D
+var interiors: Interiors
+var _sleepers: Array[Node3D] = []         # auto parcheggiate e oggetti: lontani dal giocatore si fermano e spariscono (più leggero)
+var _sleep_t := 0.0
 var cam_pos := Vector3.ZERO
 var wanted := 0
 var wanted_t := 0.0                # secondi senza polizia vicina
+const LOSE_T := 15.0               # secondi lontano dalla polizia per perdere una stella
 var money := 1250
 var police: Array[ArcadeCar] = []
 var burnt_mat: StandardMaterial3D
@@ -55,6 +65,7 @@ func setup(m: Node) -> void:
 	main = m
 	_daylight()
 	_pixel_view()
+	set_look("--look=base" not in OS.get_cmdline_user_args())
 	burnt_mat = StandardMaterial3D.new(); burnt_mat.vertex_color_use_as_albedo = true; burnt_mat.albedo_color = Color(0.42, 0.38, 0.42); burnt_mat.roughness = 1.0
 	_cube_mesh = BoxMesh.new(); _cube_mesh.size = Vector3.ONE
 	_make_skids()
@@ -67,8 +78,13 @@ func setup(m: Node) -> void:
 	traffic = Traffic.new(); traffic.name = "RetroTraffic"; add_child(traffic); traffic.setup(main, self, _arg_int("--ntraffic=", 22))
 	walkers = Walkers.new(); walkers.name = "Walkers"; add_child(walkers); walkers.game = self; walkers.setup(main, _arg_int("--nwalkers=", 40))
 	weapons = Weapons.new(); weapons.name = "Weapons"; add_child(weapons); weapons.setup(self)
-	if main.city.get("rail", []).size() > 1 and main.city.markers.has("station_A") and main.city.markers.has("station_B"):   # mappe senza ferrovia: niente treno
-		train = load("res://scripts/retro/retro_train.gd").new(); add_child(train); train.setup(main, self)
+	interiors = Interiors.new(); interiors.name = "Interiors"; add_child(interiors); interiors.setup(main, self)
+	var nlines: int = main.city.rails.size() if main.city.has("rails") else (1 if main.city.get("rail", []).size() > 1 else 0)
+	for li in nlines:                                            # un treno per linea (mappe senza ferrovia: nessuno)
+		var sx := str(li + 1) if li > 0 else ""
+		if not (main.city.markers.has("station_A" + sx) and main.city.markers.has("station_B" + sx)): continue
+		var t: Node3D = load("res://scripts/retro/retro_train.gd").new(); add_child(t); t.setup(main, self, li); trains.append(t)
+	if not trains.is_empty(): train = trains[0]
 	seaplanes = load("res://scripts/retro/seaplane.gd").new(); seaplanes.name = "Seaplanes"; add_child(seaplanes); seaplanes.setup(main, self)
 	_elevated()
 	_rally_gate()
@@ -109,6 +125,24 @@ func _arg_int(k: String, def: int) -> int:
 	for a in OS.get_cmdline_user_args(): if a.begins_with(k): return int(a.substr(k.length()))
 	return def
 
+## look "nuovo": ombre negli angoli (occlusione ambientale), luce che rimbalza dai colori vicini, luci che brillano appena.
+## Serve il disegno Forward+; con il disegno "mobile" resta il look di prima. F2 alterna i due look per confrontarli.
+var look_hd := false
+var _edges: MeshInstance3D
+func set_look(on: bool) -> void:
+	var env: Environment = main.env
+	look_hd = on and RenderingServer.get_current_rendering_method() == "forward_plus"
+	env.ssao_enabled = look_hd; env.ssao_radius = 2.5; env.ssao_intensity = 4.0; env.ssao_power = 2.0; env.ssao_detail = 1.0; env.ssao_horizon = 0.02; env.ssao_sharpness = 0.98; env.ssao_light_affect = 0.35; env.ssao_ao_channel_affect = 0.0
+	env.ssil_enabled = false; env.glow_enabled = false
+	env.ambient_light_energy = 0.62 if look_hd else 0.5
+	if look_hd and _edges == null:                                  # passata finale a tutto schermo davanti alla telecamera
+		_edges = MeshInstance3D.new(); var q := QuadMesh.new(); q.size = Vector2.ONE; _edges.mesh = q
+		var m := ShaderMaterial.new(); m.shader = load("res://scripts/retro/edges.gdshader"); m.render_priority = 100; _edges.material_override = m
+		_edges.extra_cull_margin = 16384.0; _edges.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cam.add_child(_edges); _edges.position = Vector3(0, 0, -2)
+	if _edges: _edges.visible = look_hd
+	if _vbox: (_vbox.material as ShaderMaterial).set_shader_parameter("strength", 0.25 if look_hd else 0.55)   # i contorni ora li fa la profondità
+
 func _daylight() -> void:
 	var env: Environment = main.env
 	main._set_night(false)
@@ -121,7 +155,7 @@ func _daylight() -> void:
 	sun.look_at_from_position(Vector3.ZERO, Vector3(0.5, -0.78, -0.38).rotated(Vector3.UP, deg_to_rad(CAM_YAW)), Vector3.UP)   # sole alle spalle della telecamera: si vedono le facciate illuminate
 	sun.light_color = Color("#fff0dc"); sun.light_energy = 1.7
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_HARD)   # ombre nette, senza puntini
-	sun.shadow_enabled = true; sun.directional_shadow_max_distance = 85.0; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL     # una sola fascia: niente cambi di tono mentre le auto si spostano
+	sun.shadow_enabled = true; sun.directional_shadow_max_distance = 64.0; sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL     # una sola fascia: niente cambi di tono mentre le auto si spostano
 	sun.shadow_bias = 0.18; sun.shadow_normal_bias = 2.6; sun.shadow_opacity = 0.85
 	var water: MeshInstance3D = main.get_node("Water")
 	var wm: ShaderMaterial = water.material_override
@@ -141,6 +175,13 @@ func _pixel_view() -> void:
 	view = SubViewport.new(); view.msaa_3d = Viewport.MSAA_DISABLED; view.positional_shadow_atlas_size = 0; _vbox.add_child(view)
 	cam = Camera3D.new(); cam.projection = Camera3D.PROJECTION_ORTHOGONAL; cam.size = CAM_SIZE; cam.near = 1.0; cam.far = 400.0; cam.current = true; view.add_child(cam)
 	cam_pos = target().global_position
+	_shrink0 = shrink
+
+## dentro gli edifici: immagine a risoluzione piena (più definita); fuori torna la vista a pixel
+func set_sharp(on: bool) -> void:
+	shrink = 1 if on else _shrink0
+	_vbox.stretch_shrink = shrink; _margin = shrink * 2
+	_vbox.offset_left = -_margin; _vbox.offset_top = -_margin; _vbox.offset_right = _margin; _vbox.offset_bottom = _margin
 
 func target() -> Node3D:
 	if vehicle_override: return vehicle_override
@@ -150,6 +191,16 @@ func player_on_foot() -> bool: return main.player.car == null
 
 func _unhandled_input(event: InputEvent) -> void:
 	if map_view and event.is_action_pressed("map"): map_view.toggle()
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
+		set_look(not look_hd); show_msg("Look nuovo" if look_hd else ("Look di prima" if RenderingServer.get_current_rendering_method() == "forward_plus" else "Look nuovo: serve il disegno Forward+"))
+	var dz := 0.0
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP: dz = -0.08
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN: dz = 0.08
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode in [KEY_EQUAL, KEY_PLUS, KEY_KP_ADD]: dz = -0.12
+		elif event.keycode in [KEY_MINUS, KEY_KP_SUBTRACT]: dz = 0.12
+	if dz != 0.0: user_zoom = clamp(user_zoom + dz, 0.7, 1.6)
 
 func _process(dt: float) -> void:
 	if cam == null: return
@@ -158,7 +209,10 @@ func _process(dt: float) -> void:
 	var v: Vector3 = t.linear_velocity if t is RigidBody3D else (t.velocity if t is CharacterBody3D else Vector3(t.get_meta("vel", Vector3.ZERO)))
 	var look := t.global_position + Vector3(v.x, 0, v.z) * 0.45
 	cam_pos = cam_pos.lerp(look, min(1.0, 3.5 * dt))
-	cam.size = CAM_SIZE * zoom
+	var hs := Vector2(v.x, v.z).length()
+	var want: float = 1.0 if (interiors and interiors.active) else ((VIEW_FOOT if player_on_foot() else VIEW_CAR + clamp(hs / 40.0, 0.0, 1.0) * 0.18) * user_zoom)
+	_vk = lerp(_vk, want, min(1.0, dt * (8.0 if want == 1.0 else 1.6)))
+	cam.size = CAM_SIZE * zoom * _vk
 	# telecamera ortogonale agganciata alla griglia dei pixel: la scena non "trema" mentre scorre;
 	# la frazione di pixel che avanza la recupera spostando l'immagine intera (scorrimento morbido)
 	var bs := Basis.from_euler(Vector3(-deg_to_rad(CAM_PITCH), deg_to_rad(CAM_YAW), 0.0))
@@ -171,6 +225,21 @@ func _process(dt: float) -> void:
 	_vbox.position = Vector2(-_margin - d.x, -_margin + d.y)
 	_update_hud(dt)
 	_check_water(dt)
+	_sleep_far(dt)
+
+## auto parcheggiate e oggetti lontani: fermi e nascosti (niente fisica), si risvegliano quando ci si avvicina
+func _sleep_far(dt: float) -> void:
+	_sleep_t -= dt
+	if _sleep_t > 0.0: return
+	_sleep_t = 0.4
+	var c: Vector3 = main.stream_center_override if main.stream_center_override != null else cam_pos
+	var keep: Node = main.player.car
+	_sleepers = _sleepers.filter(func(n): return is_instance_valid(n))
+	for n in _sleepers:
+		var d := Vector2(n.global_position.x - c.x, n.global_position.z - c.z).length()
+		var asleep := n.process_mode == Node.PROCESS_MODE_DISABLED
+		if asleep and (d < 115.0 or n == keep): n.process_mode = Node.PROCESS_MODE_INHERIT; n.visible = true
+		elif not asleep and d > 145.0 and n != keep: n.process_mode = Node.PROCESS_MODE_DISABLED; n.visible = false
 
 ## caduto in acqua: si torna sulla strada più vicina (l'auto resta in fondo al mare)
 func _check_water(dt: float) -> void:
@@ -472,7 +541,8 @@ func explode(p: Vector3, car: ArcadeCar) -> void:
 
 # ---------------------------------------------------------------- reati, stelle, polizia, arresto
 func crime(n: int, why: String) -> void:
-	_crime_cd = 4.0
+	if n == 1 and _crime_cd > 0.0 and wanted > 0: wanted_t = 0.0; return      # reati in fila (entro 6 s) non fanno salire subito altre stelle
+	_crime_cd = 6.0
 	var before := wanted
 	wanted = clamp(wanted + n, 0, 3); wanted_t = 0.0
 	if wanted > before: show_msg("Ricercato! " + "★".repeat(wanted))
@@ -491,19 +561,23 @@ func _physics_process(dt: float) -> void:
 	_update_trails()
 	if Engine.get_physics_frames() % 60 == 30: _clear_wrecks()
 	if Engine.get_physics_frames() % 4 == 0: _dyn_shadows()
-	# polizia: tante auto quante le stelle (+1 al livello 3)
+	if interiors and interiors.active:                     # dentro un edificio: la polizia ti perde di vista, la vita torna
+		if wanted > 0: wanted_t += dt; if wanted_t > LOSE_T: wanted -= 1; wanted_t = 0.0; if wanted == 0: show_msg("Seminati!")
+		if wanted == 0: health = min(100.0, health + dt * 4.0)
+		return
+	# polizia: tante auto quante le stelle (1, 2, 3), una nuova ogni 4 s al massimo
 	police = police.filter(func(c): return is_instance_valid(c))
-	var want_n := 0 if wanted == 0 else wanted + (1 if wanted == 3 else 0)
+	var want_n := wanted
 	var alive := police.filter(func(c): return not c.dead and c.brain != null)
-	if alive.size() < want_n and Engine.get_physics_frames() % 90 == 0: _spawn_police()
+	if alive.size() < want_n and Engine.get_physics_frames() % 240 == 0: _spawn_police()
 	if wanted == 0:
 		for c in police: if c.brain is Traffic.PoliceBrain: c.brain = null
-	# seminare: senza polizia entro 45 m le stelle calano (25 s per stella in questa demo)
+	# seminare: senza polizia entro 35 m le stelle calano (LOSE_T secondi per stella)
 	var seen := false
-	for c in alive: if c.global_position.distance_to(target().global_position) < 45.0: seen = true
+	for c in alive: if c.global_position.distance_to(target().global_position) < 35.0: seen = true
 	if wanted > 0:
 		wanted_t = 0.0 if seen else wanted_t + dt
-		if wanted_t > 25.0: wanted -= 1; wanted_t = 0.0; if wanted == 0: show_msg("Seminati!")
+		if wanted_t > LOSE_T: wanted -= 1; wanted_t = 0.0; if wanted == 0: show_msg("Seminati!")
 	# arresto: a piedi, con la polizia ferma accanto
 	if wanted > 0 and player_on_foot():
 		for c in alive:
@@ -530,7 +604,7 @@ func _physics_process(dt: float) -> void:
 ## un poliziotto spara verso un punto: scia, e se colpisce Marc (o la sua auto) fa danno
 func cop_fire(from: Vector3, at: Vector3, shooter: Node) -> void:
 	var d := at - from; d.y = 0.0
-	d = d.normalized().rotated(Vector3.UP, randf_range(-0.07, 0.07))
+	d = d.normalized().rotated(Vector3.UP, randf_range(-0.16, 0.16))              # mira imprecisa: molti colpi vanno a vuoto
 	var q := PhysicsRayQueryParameters3D.create(from, from + d * 30.0); q.collision_mask = 1 | 4
 	if shooter is CollisionObject3D: q.exclude = [(shooter as CollisionObject3D).get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
@@ -539,10 +613,10 @@ func cop_fire(from: Vector3, at: Vector3, shooter: Node) -> void:
 	tracer(from + d * 0.5, end, Color("#ffd27a"))
 	if not hit: return
 	var col: Object = hit.collider
-	if col == main.player: hurt(randf_range(7.0, 11.0))
+	if col == main.player: hurt(randf_range(4.0, 6.0))
 	elif col is ArcadeCar:
-		(col as ArcadeCar).add_damage(4.0); puff(end, Color("#d8d8e0"), 0.25, 0.4, 0.3)
-		if col == main.player.car and randf() < 0.25: hurt(5.0)
+		(col as ArcadeCar).add_damage(2.5); puff(end, Color("#d8d8e0"), 0.25, 0.4, 0.3)
+		if col == main.player.car and randf() < 0.15: hurt(3.0)
 	else: puff(end, Color("#b8b0a0"), 0.18, 0.3, 0.25)
 
 func hurt(dmg: float) -> void:
@@ -624,7 +698,7 @@ func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, col:
 func _rally_gate() -> void:
 	if not main.city.markers.has("rally_gate"): return
 	var m: Dictionary = main.city.markers.rally_gate
-	var c := Vector3(m.x, 0.5, m.z); var f := Vector3(sin(m.rot), 0, cos(m.rot)); var r := Vector3(f.z, 0, -f.x)
+	var c := Vector3(m.x, m.y, m.z); var f := Vector3(sin(m.rot), 0, cos(m.rot)); var r := Vector3(f.z, 0, -f.x)
 	var post := Node3D.new(); add_child(post); post.global_position = c - r * 4.6
 	var grey := StandardMaterial3D.new(); grey.albedo_color = Color("#5a5e68")
 	var pm := MeshInstance3D.new(); var pb := BoxMesh.new(); pb.size = Vector3(0.35, 1.2, 0.35); pb.material = grey; pm.mesh = pb; pm.position.y = 0.6; post.add_child(pm)
@@ -656,7 +730,7 @@ func _spawn_police() -> void:
 		if d > 45.0 and d < 95.0 and (best == -1 or abs(d - 60.0) < abs(bd - 60.0)): best = i; bd = d
 	if best == -1: best = randi() % traffic.nodes.size()
 	var p: Vector3 = traffic.nodes[best]
-	var kind := "police_van" if wanted >= 2 and police.filter(func(c): return c.kind == "police_van").size() < wanted - 1 else "police"   # dalle due stelle arrivano anche i furgoni
+	var kind := "police_van" if wanted >= 3 and police.filter(func(c): return c.kind == "police_van").size() < 1 else "police"   # a tre stelle arriva anche un furgone
 	var car: ArcadeCar = traffic.spawn_car(kind, p + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)), (tp - p).normalized(), 0, 1)
 	var br := Traffic.PoliceBrain.new(); br.game = self; car.brain = br
 	for k in 2:
@@ -687,7 +761,7 @@ func _power_lines() -> void:
 	var poles: Array = []
 	for line in main.city.poles:
 		var row: Array[Vector3] = []
-		for q in line: row.append(Vector3(q[0], 0.5, q[1]))
+		for q in line: row.append(Vector3(q[0], main.ground_y(q[0], q[1]), q[1]))
 		if row.size() > 1: poles.append(row)
 	var wood := Color("#6b4a32"); var wire := Color("#1b1c20")
 	for line in poles:
@@ -742,13 +816,14 @@ func _parking_lot() -> void:
 	var n := 0
 	for sp in main.city.parking:
 		if not sp.get("force", false) and randf() > (0.6 if sp.get("lot", false) else 0.8): continue
-		var c := Vector3(sp.x, 0.6, sp.z)
+		var c := Vector3(sp.x, main.ground_y(sp.x, sp.z) + 0.1, sp.z)
 		var car := ArcadeCar.new(); add_child(car); car.setup(main, self, sp.get("kind", kinds[n % kinds.size()])); n += 1
 		car.global_transform = Transform3D(Basis(Vector3.UP, sp.rot + randf_range(-0.04, 0.04)), c)
+		_sleepers.append(car)
 
 func _street_props() -> void:
 	for pr in main.city.props:
-		var p := Vector3(pr.x, 0.5, pr.z)
+		var p := Vector3(pr.x, main.ground_y(pr.x, pr.z), pr.z)
 		match pr.kind:
 			"bin": _prop(p, Vector3(0.5, 0.9, 0.5), Color("#3f9a4a"), 14.0)
 			"cone": _prop(p, Vector3(0.45, 0.7, 0.45), Color("#f08a2a"), 3.0)
@@ -917,6 +992,7 @@ func _prop(p: Vector3, s: Vector3, col: Color, m: float) -> void:
 	var top := MeshInstance3D.new(); var tb := BoxMesh.new(); tb.size = Vector3(s.x * 1.1, 0.08, s.z * 1.1); var tm := StandardMaterial3D.new(); tm.albedo_color = col.darkened(0.3); tb.material = tm; top.mesh = tb; top.position.y = s.y; rb.add_child(top)
 	var cs := CollisionShape3D.new(); var sh := BoxShape3D.new(); sh.size = s; cs.shape = sh; cs.position.y = s.y / 2.0; rb.add_child(cs)
 	rb.add_to_group("prop"); add_child(rb); rb.global_position = p + Vector3.UP * 0.02
+	_sleepers.append(rb)
 
 # ---------------------------------------------------------------- stelle del ricercato, soldi, messaggi (stile pixel)
 func _hud() -> void:

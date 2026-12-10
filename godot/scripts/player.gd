@@ -21,6 +21,10 @@ var car: Node = null                    # auto guidata in questo momento
 var _mouse_t := 10.0                    # secondi dall'ultimo movimento del mouse: dopo un attimo la telecamera torna dietro
 var _ref_yaw := 0.0                     # direzione di riferimento dei tasti, fissata quando si inizia a premere
 var _last_inp := Vector2.ZERO
+var pose := ""                        # interni: "sit" | "desk" | "lie" (seduto, alla scrivania, sdraiato)
+var pose_pos := Vector3.ZERO
+var pose_yaw := 0.0
+var pose_y := 0.45
 var fixed_view := false               # demo retro: la telecamera è della demo (vista dall'alto fissa), i tasti sono relativi allo schermo
 
 func setup(m: Node, look: String) -> void:
@@ -51,6 +55,9 @@ func cam_override(pos: Vector3, look_at_pt: Vector3) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if fixed_view:
 		if event.is_action_pressed("interact"):
+			var ig = main.retro_game.get("interiors") if main.retro_game else null
+			if ig and ig.on_interact(): return
+			if pose != "": return
 			if car: _exit_car()
 			else: _try_enter_car()
 		return
@@ -98,11 +105,27 @@ func _exit_car() -> void:
 	rig.visible = true
 	get_tree().create_timer(0.8).timeout.connect(func() -> void: if is_instance_valid(c): remove_collision_exception_with(c))
 
+# ---------------------------------------------------------------- sedersi / sdraiarsi (interni)
+func sit_at(kind: String, pos: Vector3, yaw: float, seat_y: float) -> void:
+	pose = kind; pose_pos = pos; pose_yaw = yaw; pose_y = seat_y
+	col.disabled = true; velocity = Vector3.ZERO; global_position = pos
+
+func stand_up(at: Vector3) -> void:
+	pose = ""; rig.reset_pose(); col.disabled = false
+	global_position = at; velocity = Vector3.ZERO
+
 # ---------------------------------------------------------------- movimento
 func _physics_process(dt: float) -> void:
 	_mouse_t += dt
 	if car:
 		global_position = car.global_position
+		_update_camera(dt)
+		return
+	if pose != "":                                       # seduto o sdraiato: fermo; i tasti di movimento lo fanno alzare
+		global_position = pose_pos; velocity = Vector3.ZERO; rig.rotation.y = pose_yaw
+		var ig = main.retro_game.get("interiors") if main.retro_game else null
+		rig.pose(pose, pose_y, dt, ig != null and ig.typing())
+		if Input.get_vector("move_left", "move_right", "move_forward", "move_back").length() > 0.5 and ig: ig.stand_if_moved()
 		_update_camera(dt)
 		return
 	var inp := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
